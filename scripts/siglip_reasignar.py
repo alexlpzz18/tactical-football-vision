@@ -22,9 +22,15 @@ Uso:
 import argparse
 import json
 import pickle
+import sys
 from pathlib import Path
 
 import numpy as np
+
+R = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(R))
+
+from src.team_classification.siglip_equipos import huella_cache  # noqa: E402
 
 
 def iou_matriz(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -87,6 +93,8 @@ def main() -> None:
         a.salida,
         claves=claves,
         etiqueta=np.array([r[tuple(c)] for c in claves], dtype=int),
+        # de QUÉ caché son estos índices: el processor para si no coincide con rutas.cache
+        huella_cache=huella_cache(nuevo),
     )
     n_nuevo = sum(len(e["dets"]) for e in nuevo)
     conf = {(e["frame_idx"], j): d[6] for e in nuevo for j, d in enumerate(e["dets"])}

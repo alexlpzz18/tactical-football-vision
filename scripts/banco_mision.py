@@ -74,6 +74,26 @@ PATAS = {
         "campo": (100.0, 64.0),
         "por_equipo": 11,
     },
+    # El alevín B con la OPCIÓN 1 (detecciones débiles añadidas, Colab del 30-nov): los cachés
+    # `_conf010` con su color v2 (docs/plan_opcion1_dos_etapas.md, 1-dic). Mismo mini-GT: va por
+    # caja y frame, no por índice. Las etiquetas de SigLIP se pasan con --equipos.
+    "alevinb10": {
+        "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
+        "cache": "data/tracking_alevinb/cache_alevinb_p1_conf010.pkl",
+        "cache_colores": "data/tracking_alevinb/colores_v2_alevinb_p1_conf010.pkl",
+        "campo": (100.0, 64.0),
+        "por_equipo": 11,
+        "mini_gt": True,
+    },
+    # La parte 2 (sin mini-GT ni SigLIP: su pasada de embeddings no se ha hecho).
+    "alevinb2_10": {
+        "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
+        "cache": "data/tracking_alevinb/cache_alevinb_p2_conf010.pkl",
+        "cache_colores": "data/tracking_alevinb/colores_v2_alevinb_p2_conf010.pkl",
+        "video": "data/raw/alevinb_p2.mp4",
+        "campo": (100.0, 64.0),
+        "por_equipo": 11,
+    },
 }
 
 
@@ -100,7 +120,7 @@ def correr(pata: str, nombre: str, tracking: dict, equipos: dict) -> Path:
     for k, v in list(cfg["rutas"].items()):
         if isinstance(v, str) and v.startswith("data/"):
             cfg["rutas"][k] = str(R / v)
-    for clave in ("cache", "cache_colores", "cache_chaleco"):
+    for clave in ("cache", "cache_colores", "cache_chaleco", "video"):
         if clave in d:
             cfg["rutas"][clave] = str(R / d[clave])
     carpeta = SALIDA / pata
@@ -199,7 +219,9 @@ def medir_hoja_120(csv: Path, identidades: list, cache: dict) -> dict:
     }
 
 
-def correr_con_mini_gt(nombre: str, tracking: dict, equipos: dict) -> tuple[Path, dict]:
+def correr_con_mini_gt(
+    nombre: str, tracking: dict, equipos: dict, pata: str = "alevinb"
+) -> tuple[Path, dict]:
     """Alevín B: corre capturando qué detección lleva cada identidad y mide el mini-GT a ojo."""
     import medir_gt_equipos_alevinb as mg
 
@@ -221,7 +243,7 @@ def correr_con_mini_gt(nombre: str, tracking: dict, equipos: dict) -> tuple[Path
 
     perfiles.correr_perfil, perfiles.postprocesar = espia_correr, espia_post
     try:
-        csv = correr("alevinb", nombre, tracking, equipos)
+        csv = correr(pata, nombre, tracking, equipos)
     finally:
         perfiles.correr_perfil, perfiles.postprocesar = orig_correr, orig_post
     return csv, mg.medir(csv, cap["identidades"], cap["cache"])
@@ -559,9 +581,9 @@ def main() -> None:
             )
             mini_gt = None
             hoja = medir_hoja_120(csv, ids_cap, cache_cap)
-        elif pata == "alevinb":
+        elif pata == "alevinb" or PATAS[pata].get("mini_gt"):
             csv, mini_gt = correr_con_mini_gt(
-                a.nombre, json.loads(a.tracking), json.loads(a.equipos)
+                a.nombre, json.loads(a.tracking), json.loads(a.equipos), pata
             )
         else:
             csv, mini_gt = (

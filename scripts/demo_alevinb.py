@@ -33,6 +33,14 @@ import numpy as np
 import pandas as pd
 
 R = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(R))
+
+from src.report.nombres_equipos import (  # noqa: E402
+    colores_del_meta,
+    hay_que_intercambiar,
+    intercambiar_etiquetas,
+)
+
 VIDEO = R / "data/raw/alevinb_p1.mp4"
 CAMARA = R / "data/calibracion_alevinb/camara_alevinb.npz"
 LARGO, ANCHO = 100.0, 64.0
@@ -41,12 +49,19 @@ COLORES = {
     "B": "#ef4444",
 }  # A = blancos, B = verdes (en el vídeo y en la pizarra)
 NOMBRES = {"A": "Blancos", "B": "Verdes"}
+# color REAL de la equipación de cada nombre: blanco (sin tono, no vota) y verde oscuro
+REFERENCIAS = "#ffffff,#1f6b3a"
 EQUIPO = {"A": "A", "B": "B", "portero_A": "A", "portero_B": "B"}
 
 
 def datos_del_tramo(df: pd.DataFrame, desde: float, hasta: float) -> dict:
     t = df[(df.tiempo_s >= desde - 0.5) & (df.tiempo_s <= hasta + 0.5)]
     t = t[t.etiqueta.isin(EQUIPO)]
+    # Fuera del campo, fuera de la pizarra (doctrina de `replay_tactico._filtrar_fuera_del_campo`;
+    # la superposición y el informe ya recortaban). Medido el 1-dic: las filas de jugador que caen a
+    # 0,5-3 m por fuera de la banda cercana son PÚBLICO apoyado en la barandilla (36 de 36 en la
+    # hoja de `outputs/alevinb_conf010/hoja_fuera`), y aquí se pintaban como fichas.
+    t = t[t.x_m.between(0, LARGO) & t.y_m.between(0, ANCHO)]
     ataque = {}
     for e in ("A", "B"):
         p = t[t.etiqueta == f"portero_{e}"]
@@ -74,9 +89,21 @@ def main() -> None:
     )
     ap.add_argument("--salida", type=Path, required=True)
     ap.add_argument("--sin-video", action="store_true", help="no regenerar los clips")
+    ap.add_argument(
+        "--colores-ref",
+        default=REFERENCIAS,
+        help="color real de A (Blancos) y de B (Verdes): A/B se ordenan por el meta",
+    )
     a = ap.parse_args()
     a.salida.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(a.csv)
+    colores = dict(COLORES)
+    if hay_que_intercambiar(colores_del_meta(a.csv), a.colores_ref.split(",")):
+        # A/B salen arbitrarios en cada pasada: aquí A es el equipo verde. Se intercambian las
+        # etiquetas en memoria y, para la superposición (que lee el CSV), los colores.
+        print("· A/B intercambiados según los colores del meta")
+        df = intercambiar_etiquetas(df)
+        colores = {"A": COLORES["B"], "B": COLORES["A"]}
     tramos = [tuple(float(x) for x in t.split(":")) for t in a.tramos.split(",")]
     datos = []
     for i, (desde, hasta) in enumerate(tramos):
@@ -86,7 +113,7 @@ def main() -> None:
                 [sys.executable, str(R / "scripts/superposicion_tactica.py"), "--csv", str(a.csv),
                  "--video", str(VIDEO), "--camara", str(CAMARA), "--largo", str(LARGO),
                  "--ancho", str(ANCHO), "--fps", "25", "--desde", str(desde), "--hasta", str(hasta),
-                 "--colores", f"{COLORES['A']},{COLORES['B']}",
+                 "--colores", f"{colores['A']},{colores['B']}",
                  "--salida", str(a.salida / f"clip_{i}.mp4")],
                 check=True,
             )  # fmt: skip

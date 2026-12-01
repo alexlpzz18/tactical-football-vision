@@ -1340,17 +1340,23 @@ def _etiquetas_siglip(
 ):
     """(etiquetas A/B de SigLIP por detección del caché del tracking, o None; informe)."""
     from src.team_classification.pipeline_equipos import _profundidad_configurada
-    from src.team_classification.siglip_equipos import alinear_por_caja, elegir, nombrar
+    from src.team_classification.siglip_equipos import (
+        alinear_por_caja,
+        comprobar_huella,
+        elegir,
+        nombrar,
+    )
     from src.tracking.cache_io import cargar_cache
 
     ruta = Path(cfg_sig["etiquetas"])
     if not ruta.exists():
         raise ValueError(f"siglip.etiquetas no existe: {ruta}")
     z = np.load(ruta, allow_pickle=True)
+    crudo = cargar_cache(cfg["rutas"]["cache"])["cache"]
+    # etiquetas de otro caché del mismo vídeo: error, no silencio
+    comprobar_huella(z, crudo, ruta)
     crudas = {(int(f), int(j)): int(e) for (f, j), e in zip(z["claves"], z["etiqueta"])}
-    etiquetas = alinear_por_caja(
-        crudas, cargar_cache(cfg["rutas"]["cache"])["cache"], datos["cache"]
-    )
+    etiquetas = alinear_por_caja(crudas, crudo, datos["cache"])
     modelo_campo, eje = _profundidad_configurada(cfg_equipos)
     margen = float((cfg_equipos.get("entrenamiento") or {}).get("margen_campo_m", 1.0))
 

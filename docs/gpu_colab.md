@@ -91,6 +91,16 @@ gastar. Ninguno dejó cachés a medias en el Mac. Cambios:
   `probar --gpu T4`, que enciende, lista la GPU y apaga (¿la da Google hoy?).
 - El informe guarda la GPU y, si falla, el **error** (los cinco de hoy no lo tenían).
 
+## 30-nov: la primera pasada completa, en T4
+
+`alevinb_dos_etapas` (las dos partes del alevín B, opción 1): la L4 volvió a fallar al asignarse
+(10:29 y 10:37, sin gasto) y se lanzó con `--gpu T4`. Parte 1 210 min, parte 2 198 min, **6,9 h
+encendida, ~8,6 CU** (tope 12), sin cortes ni reanudaciones. Ritmo: **727 ms por frame procesado** a
+1,24 CU/h = 0,25 CU por 1.000 frames; GPU al 35-76 % (nunca llena: la decodificación del vídeo y SAHI
+en serie pesan). Comparación con la L4, aún sin cerrar: la cota medida de la L4 con la misma detección
+en dos etapas es ≤ 0,53 s/frame a 1,94 CU/h (≤ 0,29 CU por 1.000 frames), así que **la T4 no salió más
+cara por frame**; la hipótesis del punto 9 («L4 más barata») queda sin confirmar.
+
 ## Qué queda medido y qué no
 
 - **Medido en el Mac**: 21 tests (`tests/test_gpu_colab.py`) con una CLI falsa: se apaga siempre

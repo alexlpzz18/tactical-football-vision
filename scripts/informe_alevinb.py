@@ -31,7 +31,15 @@ import pandas as pd
 R = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(R / "scripts"))
 
+sys.path.insert(0, str(R))
+
 from informe_forma import evaluar_reglas, por_tramos, svg_forma  # noqa: E402
+
+from src.report.nombres_equipos import (  # noqa: E402
+    colores_del_meta,
+    hay_que_intercambiar,
+    intercambiar_etiquetas,
+)
 
 LARGO, ANCHO = 100.0, 64.0
 PLANTILLA = R / "scripts/plantillas/informe_alevinb.html"
@@ -151,6 +159,11 @@ def main() -> None:
         "--clips", default="", help="desde:hasta (s del archivo), por comas"
     )
     ap.add_argument("--clips-dir", type=Path, default=None)
+    ap.add_argument(
+        "--colores-ref",
+        default="#ffffff,#1f6b3a",
+        help="color real de la equipación de A y de B (los de --nombres), para ordenar A/B",
+    )
     ap.add_argument("--salida", type=Path, required=True)
     a = ap.parse_args()
     nombres = dict(zip("AB", a.nombres.split(",")))
@@ -159,6 +172,9 @@ def main() -> None:
         a.csv.name.replace("posiciones_", "meta_").replace(".csv", ".json")
     )
     meta = json.loads(meta_ruta.read_text()) if meta_ruta.exists() else {}
+    if hay_que_intercambiar(colores_del_meta(a.csv), a.colores_ref.split(",")):
+        print("· A/B intercambiados según los colores del meta")
+        df = intercambiar_etiquetas(df)
     t = por_tramos(df, LARGO, ANCHO, 10.0, 5)
     mio = t[t.equipo == a.equipo]
     reglas = evaluar_reglas(mio, LARGO, ANCHO)

@@ -19,10 +19,16 @@ Uso:
 
 import argparse
 import pickle
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
+
+R = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(R))
+
+from src.team_classification.siglip_equipos import huella_cache  # noqa: E402
 
 
 def main() -> None:
@@ -43,11 +49,8 @@ def main() -> None:
     claves = [tuple(c) for c in emb["claves"]]
     X = np.asarray(emb["embeddings"], dtype=np.float32)
     X /= np.linalg.norm(X, axis=1, keepdims=True)
-    pos = {
-        (e["frame_idx"], j): d[:2]
-        for e in pickle.load(open(a.cache, "rb"))["cache"]
-        for j, d in enumerate(e["dets"])
-    }
+    cache = pickle.load(open(a.cache, "rb"))["cache"]
+    pos = {(e["frame_idx"], j): d[:2] for e in cache for j, d in enumerate(e["dets"])}
     dentro = np.array(
         [
             c in pos and 0 <= pos[c][0] <= a.largo and 0 <= pos[c][1] <= a.ancho
@@ -72,6 +75,8 @@ def main() -> None:
         etiqueta=etiqueta,
         dentro=dentro,
         modelo=emb["backbone"],
+        # de qué caché son los índices (lo comprueba el processor)
+        huella_cache=huella_cache(cache),
     )
     print(
         f"✓ {a.salida}: {len(claves)} detecciones, grupos {np.bincount(etiqueta).tolist()}, "

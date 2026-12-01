@@ -190,3 +190,84 @@ profundidad 1,77 m, sin subir «sobran» (4 %).
 2. `siglip_reasignar.py` de `cache_alevinb_p1.pkl` a `cache_alevinb_p1_conf010.pkl`;
 3. apuntar `data/tracking_alevinb/config_alevinb_p1.yaml` (`rutas.cache`, `rutas.cache_colores`) y
    `siglip.etiquetas` del YAML de equipos del alevín B a los ficheros nuevos, banco y mini-GT.
+
+---
+
+## El alevín B entero con los cachés `_conf010` (1-dic-2026)
+
+**Pasada de Colab** (30-nov, T4 porque la L4 dio error de asignación dos veces): parte 1 210 min,
+parte 2 198 min, 6,9 h encendida, ~8,6 CU a 1,24 CU/h (727 ms por frame procesado, GPU al 35-76 %).
+Cachés completos: 802.224 detecciones en la parte 1 (512.923 en producción: +56 %) y 685.965 en la 2.
+
+**Preparación en el Mac** (sin GPU), con sus controles:
+- metros con la lente (`a_metros_con_lente`): las cajas fuertes caen en los mismos metros que el caché
+  de producción (comprobado a ojo en el frame 100, diferencia < 1 mm);
+- color v2 (`colores_v2_mac.py`): bloque v1 igual al de Colab en el 100,0 % (p1 y p2);
+- SigLIP reasignado por caja (IoU ≥ 0,9): el 99,9 % de las fuertes recupera etiqueta (493.063 de
+  802.224 detecciones con etiqueta; las demás son las débiles nuevas, que vota el color).
+
+**Criterio, fijado ANTES de medir** (parte 1, configs de la rama, SigLIP; contra la línea base
+`outputs/f11_neutralidad` «neutro», misma rama con los cachés de producción). No es una adopción
+nueva —Alex adoptó la opción 1 el 27-nov con el alevín A—, es comprobar que aplicarla al alevín B no
+rompe nada que el alevín A no podía ver:
+1. mini-GT de equipo ≥ 87,9 % (línea base 89,9 %; 79 jugadores, 2 puntos ≈ 2 jugadores);
+2. «más de 11 a la vez» no sube más de 5 puntos en ningún equipo (línea base 55,9 % A · 51,9 % B);
+3. identidades por minuto ≤ +20 % (línea base 44,9);
+4. y la pregunta de lo que podría INVENTAR: las filas reales por frame (p50 21 en la base) tienen que
+   subir, y las filas nuevas tienen que estar DENTRO del campo y moverse como jugadores (velocidad p99
+   ≤ la de la base + 2 m/s: 15,1 m/s). Si suben las filas pero por fuera o quietas, son lo que el
+   filtro de quietas debía quitar.
+
+### Resultado (parte 1, mismas configs de la rama, SigLIP reasignado)
+
+Primero, **dos fallos de HERRAMIENTA** que habrían dado una lectura falsa:
+- el mini-GT casaba la caja del GT con la del caché por **igualdad exacta**; un caché redetectado
+  mueve las cajas centésimas de píxel y dejaba 71 de 79 marcas «sin fila» (**10,1 %**, el sistema no
+  tenía nada que ver). Ahora casa por IoU ≥ 0,9 (`caja_del_gt`, el criterio de `siglip_reasignar`).
+  Control: la línea base con el arreglo da el **mismo 89,9 %** (`outputs/alevinb_base_iou`);
+- A y B salen en **orden arbitrario** en cada pasada (aquí el verde salió como A). El mini-GT ya
+  probaba las dos lecturas, pero la demo y el informe daban por hecho «A = Blancos». Ahora ponen los
+  nombres por el tono del prototipo del meta contra el color real de cada equipación
+  (`src/report/nombres_equipos.py`).
+
+| | base (cachés de producción) | `_conf010` |
+|---|---|---|
+| mini-GT de equipo | 89,9 % | **89,9 %** (los mismos 79, A/B intercambiados) |
+| más de 11 a la vez (blancos · verdes) | 55,1 · 51,9 % | 57,0 · 54,3 % (+1,9 · +2,4) |
+| identidades por minuto | 44,9 | 45,3 (+0,9 %) |
+| velocidad p99 | 15,1 m/s | 15,8 m/s |
+| cambios A↔B por minuto | 87,4 | 90,4 |
+| filas reales de jugador por frame, dentro del campo | 20,22 | 20,62 (**+0,40**) |
+| filas reales de jugador por frame, fuera (≤ 3 m de la línea) | 1,10 | 1,54 (+0,44) |
+
+**Criterios**: 1 sí · 2 sí · 3 sí · **4 NO**. La pregunta de lo que podría inventar, con dos hojas
+de 36 filas NUEVAS al azar (sin fila real de la base a < 1,5 m en el mismo frame), con la caja de la
+PROPIA fila (`outputs/alevinb_conf010/hoja_fuera`, `hoja_dentro`):
+- **fuera de las líneas (0,60 por frame): 0 de 36 son jugadores.** 19 son público apoyado en la
+  barandilla de la banda cercana (y −0,5 a −2,8 m), 6 gente detrás de la red de x = 100, el resto
+  figuras en las vallas del fondo o nada. 20 de las 36 tienen conf ≥ 0,30: no son solo las débiles;
+  sus identidades se forman distinto y salen como A/B donde antes caían en staff.
+- **dentro (0,67 por frame): ~22 de 36 son jugadores** (muchos lejanos, bajo el reflejo del sol: lo
+  que la opción 1 buscaba). Las ~14 restantes: gente detrás de la red de la portería lejana que
+  proyecta DENTRO del área (x 98-100; una sale como **portero_B**), cajas vacías en el reflejo del sol y
+  figuras en las vallas.
+
+El informe, la superposición y la pizarra del banco ya recortan a las líneas, así que el público de
+fuera no cambia ninguna cifra; la pizarra congelada de la demo NO recortaba y ahora sí. Lo de dentro sí
+entra en las cifras.
+
+**Decisión: el alevín B sigue con los cachés de producción** (`config_alevinb_p1.yaml` sin tocar). El
+cambio es de una línea cuando se decida (`rutas.cache`, `rutas.cache_colores` y `siglip.etiquetas`;
+la pata `alevinb10` de `banco_mision.py` ya lo corre). Para que la opción 1 pague aquí falta quitar a
+la gente de detrás de la portería lejana, que está quieta y dentro de un área: una puerta de
+«quieto + detrás de la portería» es una vía NUEVA, con su plan y su criterio. Decide Alex.
+
+**Parte 2** (`alevinb2_10`, solo color: no tiene SigLIP): 144 cambios A↔B por minuto y «más de 11»
+80 · 23 %, la misma firma que la parte 1 sin SigLIP (123 y 63 · 41 %) y que SigLIP arreglaba (88 y
+54 · 52 %). Y **sin porteros**: la regla se abstiene en los dos lados (presencia 48 % y 23 % contra el
+mínimo del 50 %). La parte 2 necesita su pasada de embeddings de SigLIP (~1,5 CU de GPU).
+
+**Huella de caché en las etiquetas de SigLIP**: los `.npz` guardan ahora la huella de las cajas del
+caché sobre el que se calcularon, y el processor PARA si no es la de `rutas.cache`. Hoy convivían dos
+cachés de la parte 1 con los mismos números de frame: cruzarlos pegaba cada etiqueta a otra caja sin
+ningún error. Los dos `.npz` del alevín B ya la llevan.

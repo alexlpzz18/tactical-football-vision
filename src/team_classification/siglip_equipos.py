@@ -20,12 +20,47 @@ Medido (intento 2): el selector elige HS en el benjamín y SigLIP en el alevín 
 mini-GT a ojo pasa de 79,7 a 89,9 %. La adopción en `main` depende de la hoja de 300 recortes.
 """
 
+import hashlib
 import logging
 from types import SimpleNamespace
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+
+def huella_cache(cache: list) -> str:
+    """Huella (sha1 corto) de las CAJAS de un caché de detecciones, en orden de frame y posición.
+
+    Las etiquetas van indexadas por (frame, posición) del caché sobre el que se calcularon. Dos
+    cachés del MISMO vídeo (p. ej. producción y la opción 1 con débiles, 1-dic-2026) comparten los
+    números de frame, así que cruzar etiquetas de uno con el otro no da error: pega cada etiqueta a
+    otra caja en silencio. La huella lo convierte en un error. Solo mira las cajas en píxeles (no
+    los metros), así que pasar el caché por la lente no la cambia.
+    """
+    h = hashlib.sha1()
+    for e in sorted(cache, key=lambda e: e["frame_idx"]):
+        h.update(int(e["frame_idx"]).to_bytes(4, "little"))
+        cajas = np.array([d[2:6] for d in e["dets"]], dtype=float).reshape(-1, 4)
+        h.update(np.round(cajas, 2).astype(np.float32).tobytes())
+    return h.hexdigest()[:16]
+
+
+def comprobar_huella(z, cache_crudo: list, ruta) -> None:
+    """Para si el .npz de etiquetas trae huella y no es la del caché; avisa si no trae."""
+    if "huella_cache" not in getattr(z, "files", ()):
+        logger.warning(
+            "%s no trae huella de caché: no se puede comprobar que sus índices sean de este "
+            "caché (regenerarlo con siglip_reasignar.py o lit_siglip_etiquetar.py)",
+            ruta,
+        )
+        return
+    esperada, real = str(z["huella_cache"]), huella_cache(cache_crudo)
+    if esperada != real:
+        raise ValueError(
+            f"{ruta} se calculó sobre OTRO caché (huella {esperada}, la de rutas.cache es "
+            f"{real}): sus etiquetas caerían sobre otras cajas"
+        )
 
 
 def alinear_por_caja(etiquetas_crudas: dict, cache_crudo: list, cache: list) -> dict:

@@ -61,6 +61,27 @@ def correr_capturando(
     return csv, cap["identidades"], cap["cache"]
 
 
+def caja_del_gt(dets: list, caja, iou_min: float = 0.9):
+    """Índice de la detección del fotograma que ES la caja del GT, o None.
+
+    Por SOLAPE (IoU ≥ `iou_min`), no por igualdad exacta: un caché redetectado (la opción 1, con
+    las débiles añadidas, 1-dic-2026) reproduce las cajas con diferencias de centésimas de píxel, y
+    la igualdad exacta dejaba 71 de 79 marcas «sin fila» (10 % de acierto, un fallo del
+    instrumento). Con el caché sobre el que se marcó, la caja idéntica tiene IoU 1 y sale la misma.
+    Es el criterio de `siglip_reasignar.py`.
+    """
+    if not len(dets):
+        return None
+    from siglip_reasignar import iou_matriz
+
+    m = iou_matriz(
+        np.array([d[2:6] for d in dets], float).reshape(-1, 4),
+        np.array([caja], float),
+    )[:, 0]
+    j = int(np.argmax(m))
+    return j if m[j] >= iou_min else None
+
+
 def medir(csv: Path, identidades: list, cache: dict) -> dict:
     gt = pd.read_csv(GT)
     gt = gt[gt.equipo_a_ojo.isin(["B", "V"])]
@@ -75,15 +96,7 @@ def medir(csv: Path, identidades: list, cache: dict) -> dict:
     pares = []
     for r in gt.itertuples():
         dets = cache.get(int(r.frame), [])
-        caja = np.array([r.x1, r.y1, r.x2, r.y2])
-        j = next(
-            (
-                i
-                for i, d in enumerate(dets)
-                if np.abs(np.array(d[2:6], float) - caja).sum() < 1e-3
-            ),
-            None,
-        )
+        j = caja_del_gt(dets, (r.x1, r.y1, r.x2, r.y2))
         ident = id_de.get((int(r.frame), j)) if j is not None else None
         sis = etiqueta.get((int(r.frame), ident)) if ident is not None else None
         sis = str(sis).replace("portero_", "") if sis is not None else "sin fila"

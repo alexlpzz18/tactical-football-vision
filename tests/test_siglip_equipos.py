@@ -51,3 +51,34 @@ def test_el_voto_por_ventana_usa_las_etiquetas_externas_si_se_pasan():
     )
     assert set(sin.values()) == {"A"}
     assert set(con.values()) == {"B"}
+
+
+def _cache_huella(desplaza_px=0.0, metros=(1.0, 2.0)):
+    caja = (10.0 + desplaza_px, 20.0, 30.0, 60.0)
+    return [{"frame_idx": 5, "dets": [(*metros, *caja, 0.9)]}]
+
+
+def test_la_huella_cambia_con_las_cajas_y_no_con_los_metros():
+    from src.team_classification.siglip_equipos import huella_cache
+
+    base = huella_cache(_cache_huella())
+    assert (
+        huella_cache(_cache_huella(metros=(50.0, 30.0))) == base
+    )  # la lente no la cambia
+    assert huella_cache(_cache_huella(desplaza_px=1.0)) != base
+
+
+def test_etiquetas_de_otro_cache_paran_en_vez_de_pegarse_a_otra_caja():
+    import pytest
+
+    from src.team_classification.siglip_equipos import comprobar_huella, huella_cache
+
+    z = {"huella_cache": huella_cache(_cache_huella())}
+
+    class Npz(dict):
+        files = property(lambda self: list(self))
+
+    comprobar_huella(Npz(z), _cache_huella(), "ok.npz")  # el mismo caché: pasa
+    with pytest.raises(ValueError, match="OTRO caché"):
+        comprobar_huella(Npz(z), _cache_huella(desplaza_px=3.0), "otro.npz")
+    comprobar_huella(Npz(), _cache_huella(), "viejo.npz")  # sin huella: solo avisa

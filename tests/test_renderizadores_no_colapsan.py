@@ -221,6 +221,8 @@ RENDERIZADORES = (
 # humana, no una heurística.
 NO_PINTAN_POR_OBSERVACION = {
     "src/report/informe_v2.py": "agrega en heatmaps y medias, no pinta una ficha por observación",
+    "src/report/nombres_equipos.py": "no pinta: decide si A↔B se intercambian con los colores "
+    "del meta, y el intercambio es fila a fila (cada observación conserva la suya)",
     "scripts/generar_replay.py": "es la CLI de replay_tactico, no pinta nada por su cuenta",
     "scripts/gt_a_replay.py": "pinta el GROUND TRUTH, que no lleva etiqueta del sistema",
     "scripts/comparar_instante.py": "pinta UN instante: no hay vida de identidad que colapsar",
