@@ -85,7 +85,19 @@ PATAS = {
         "por_equipo": 11,
         "mini_gt": True,
     },
-    # La parte 2 (sin mini-GT ni SigLIP: su pasada de embeddings no se ha hecho).
+    # La parte 2 con el caché de PRODUCCIÓN (las fuertes del `_conf010`,
+    # scripts/subcache_fuertes.py). Sus etiquetas de SigLIP se pasan con --equipos
+    # '{"siglip": {"etiquetas": "data/embeddings_equipos/etiquetas_siglip_alevinb_p2.npz"}}':
+    # las de la parte 1 pararían el processor por la huella del caché.
+    "alevinb2": {
+        "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
+        "cache": "data/tracking_alevinb/cache_alevinb_p2.pkl",
+        "cache_colores": "data/tracking_alevinb/colores_v2_alevinb_p2.pkl",
+        "video": "data/raw/alevinb_p2.mp4",
+        "campo": (100.0, 64.0),
+        "por_equipo": 11,
+    },
+    # La parte 2 con la opción 1 (sin mini-GT ni SigLIP).
     "alevinb2_10": {
         "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
         "cache": "data/tracking_alevinb/cache_alevinb_p2_conf010.pkl",
