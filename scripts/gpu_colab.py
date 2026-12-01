@@ -173,6 +173,13 @@ def trabajos() -> dict[str, Trabajo]:
                     R / "data/raw/alevinb_p1.mp4",
                     [(destino / "cache_alevinb_p1.pkl", "det_sig_alevinb_p1.pkl")],
                 ),
+                # 1-dic: la parte 2 no tenía caché de producción; sale de las fuertes del
+                # `_conf010` (scripts/subcache_fuertes.py, 99,92 % de casado en la parte 1)
+                Parte(
+                    "sig_alevinb_p2",
+                    R / "data/raw/alevinb_p2.mp4",
+                    [(destino / "cache_alevinb_p2.pkl", "det_sig_alevinb_p2.pkl")],
+                ),
             ],
             script="scripts/colab_embeddings_equipos.py",
             args=["--modelo", "siglip"],
@@ -182,6 +189,7 @@ def trabajos() -> dict[str, Trabajo]:
                 "sig_benja": 600,
                 "sig_villa": 500,
                 "sig_alevinb_p1": 15184,
+                "sig_alevinb_p2": 15234,
             },
             ficheros=("cache",),
         ),

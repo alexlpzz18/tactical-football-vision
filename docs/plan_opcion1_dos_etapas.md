@@ -271,3 +271,19 @@ mínimo del 50 %). La parte 2 necesita su pasada de embeddings de SigLIP (~1,5 C
 caché sobre el que se calcularon, y el processor PARA si no es la de `rutas.cache`. Hoy convivían dos
 cachés de la parte 1 con los mismos números de frame: cruzarlos pegaba cada etiqueta a otra caja sin
 ningún error. Los dos `.npz` del alevín B ya la llevan.
+
+### Decisión de Alex (1-dic-2026) y el caché de producción de la parte 2
+
+- **La opción 1 queda CONGELADA en el alevín B hasta enero.** +0,40 jugadores por frame dentro
+  del campo no compensan ~14/36 filas inventadas (y un portero fantasma detrás de la red) en
+  diciembre. Los cachés `_conf010` y el código se quedan en la rama sin borrar; la demo y el
+  informe usan los cachés de producción. Solo se reabre si las medidas de Iberpix recolocan solas
+  la línea de fondo.
+- **La parte 2 no tenía caché de producción** (solo se detectó la versión `_conf010`). Se saca
+  de sus fuertes, sin GPU: `scripts/subcache_fuertes.py` → `cache_alevinb_p2.pkl` (460.715
+  detecciones) y `colores_v2_alevinb_p2.pkl`. Control en la parte 1, donde existen los dos: el
+  99,92 % de las cajas de producción tiene su gemela con IoU ≥ 0,9 (mediana 0,9998) y el 99,8 %
+  de las features de color casadas son idénticas. No es idéntico byte a byte (la GPU no es
+  determinista), así que sus etiquetas SigLIP llevan SU huella.
+- SigLIP de la parte 2 sobre ese caché: `gpu_colab.py lanzar siglip_equipos --partes
+  sig_alevinb_p2` (la parte 1 tardó 29 min en L4, 1,28 CU).
