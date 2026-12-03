@@ -366,6 +366,6 @@ portero_por_tramo:
 # 32,2 → 19,9 % y acierto lejos 69 → 77 %, pero negros >11 10,8 → 15,4 % y cambios A↔B +25 %;
 # alevín A: 5 métricas mejoran y «más de 11» de un equipo sube; benjamín: se apaga solo).
 brillo_relativo:
-  activo: false
+  activo: true
   min_separacion: 2.0
   min_por_equipo: 50

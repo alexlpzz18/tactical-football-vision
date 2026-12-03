@@ -144,3 +144,35 @@ def etiquetas_combinadas(
         elif e in ("A", "B"):
             salida[k] = e
     return salida
+
+
+def votos_combinados(
+    vrel: dict,
+    etiqueta_de: dict,
+    alturas: dict,
+    alto_corte: float,
+    claro: str,
+    escala: float,
+) -> dict[tuple, float]:
+    """{(frame, j): voto continuo (>0 = 'A', <0 = 'B')} combinando base y brillo relativo.
+
+    El área del torso escala como h^2: cerca de cámara manda la etiqueta base (SigLIP/color) y
+    lejos pesa cada vez más el brillo relativo cuando su señal es clara, sin salto brusco en
+    `alto_corte`.
+    """
+    signo_claro = 1.0 if claro == "A" else -1.0
+    esc = max(float(escala), 1.0)
+    salida: dict[tuple, float] = {}
+    for k, e in etiqueta_de.items():
+        if e not in ("A", "B"):
+            continue
+        base = 1.0 if e == "A" else -1.0
+        v = vrel.get(k)
+        if v is not None and not np.isnan(v) and alto_corte > 0:
+            h = max(float(alturas.get(k, alto_corte)), 1.0)
+            peso = max(0.0, min(1.5, (alto_corte / h) ** 2 - 0.5))
+            brillo = float(np.clip(float(v) / esc, -1.0, 1.0)) * signo_claro
+            salida[k] = base + peso * brillo
+        else:
+            salida[k] = base
+    return salida

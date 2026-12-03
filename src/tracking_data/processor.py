@@ -1384,8 +1384,8 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     from src.team_classification.brillo_relativo import (
         alinear,
         detecciones_limpias,
-        etiquetas_combinadas,
         seleccionar,
+        votos_combinados,
     )
     from src.tracking.cache_io import cargar_cache
 
@@ -1414,8 +1414,11 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     logger.info("Brillo relativo: %s", informe)
     if not informe["activo"]:
         return etiquetas_siglip, informe
+    escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
     return (
-        etiquetas_combinadas(vrel, etiqueta_de, alturas, alto_corte, informe["claro"]),
+        votos_combinados(
+            vrel, etiqueta_de, alturas, alto_corte, informe["claro"], escala
+        ),
         informe,
     )
 

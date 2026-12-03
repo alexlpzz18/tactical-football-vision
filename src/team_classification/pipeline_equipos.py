@@ -762,6 +762,13 @@ def etiquetar_por_observacion(
             return 1.0
         return float(max(alturas.get(p, 1.0), 1.0)) ** peso_alto
 
+    def _voto_ext(val) -> float:
+        if val == "A":
+            return 1.0
+        if val == "B":
+            return -1.0
+        return float(val)
+
     # ── EL CATÁLOGO ARBITRAL, TAMBIÉN POR OBSERVACIÓN (28-ago-2026) ──
     #
     # `identificar_arbitros` juzga la MEDIA DE TODA LA IDENTIDAD, y eso lo
@@ -923,13 +930,13 @@ def etiquetar_por_observacion(
             )
             if etiquetas_externas and nueva is not None and ponderar:
                 puntos = sum(
-                    peso(p) * (1 if etiquetas_externas[p] == "A" else -1)
+                    peso(p) * _voto_ext(etiquetas_externas[p])
                     for p, _c in cerca
                     if p in etiquetas_externas
                 )
                 if contexto_s > 0 and lambda_ctx > 0:
                     puntos += lambda_ctx * sum(
-                        peso(p) * (1 if etiquetas_externas[p] == "A" else -1)
+                        peso(p) * _voto_ext(etiquetas_externas[p])
                         for t2, p in pares
                         if abs(t2 - t_actual) <= contexto_s and p in etiquetas_externas
                     )
@@ -937,10 +944,12 @@ def etiquetar_por_observacion(
                     nueva = "A" if puntos > 0 else "B"
             elif etiquetas_externas and nueva is not None:
                 votos = [
-                    etiquetas_externas[p] for p, _c in cerca if p in etiquetas_externas
+                    _voto_ext(etiquetas_externas[p])
+                    for p, _c in cerca
+                    if p in etiquetas_externas
                 ]
                 if votos:
-                    nueva = "A" if votos.count("A") >= votos.count("B") else "B"
+                    nueva = "A" if sum(votos) >= 0 else "B"
             decididas.append((par, k_trozo, dispara, nueva))
             if secuencia and nueva in ("A", "B"):
                 margenes.append((len(decididas) - 1, clasificador.margen_ab(media)))
