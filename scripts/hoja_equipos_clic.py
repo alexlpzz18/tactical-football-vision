@@ -180,7 +180,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--conf", type=float, default=0.3)
     ap.add_argument("--equipo1", default="blanco")
-    ap.add_argument("--equipo2", default="verde oscuro")
+    ap.add_argument("--equipo2", default="negro")
     ap.add_argument("--titulo", default="alevín B, parte 1")
     ap.add_argument(
         "--inicio-reloj-s", type=float, default=0.0, help="reloj del vídeo en t=0"

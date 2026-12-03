@@ -20,7 +20,9 @@ pipeline: nuevo
 modo: full # vídeo → cachés → CSV (Colab, GPU). En local: --modo desde_cache.
 
 deteccion:
-  chaleco_banda: null # la pista del árbitro es F7; en F11 está apagada por formato
+  # banda LIMA del árbitro del alevín B (docs/autopsia_f11.md, 2b): con ella el modo full guarda la
+  # puntuación de chaleco (la pista Viterbi está encendida en team_classification_alevinb.yaml)
+  chaleco_banda: [32, 70, 60, 150]
   # El MISMO detector que el benjamín y que las cachés de Villaviciosa de producción (v4pre).
   modelo: models/weights/best_v4pre.pt
   confianza: 0.3

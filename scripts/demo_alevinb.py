@@ -47,9 +47,11 @@ LARGO, ANCHO = 100.0, 64.0
 COLORES = {
     "A": "#3b82f6",
     "B": "#ef4444",
-}  # A = blancos, B = verdes (en el vídeo y en la pizarra)
-NOMBRES = {"A": "Blancos", "B": "Verdes"}
-# color REAL de la equipación de cada nombre: blanco (sin tono, no vota) y verde oscuro
+}  # A = blancos, B = negros (en el vídeo y en la pizarra)
+NOMBRES = {"A": "Blancos", "B": "Negros"}
+# color con el que la FEATURE ve a cada equipo: blanco (sin tono, no vota) y, para los NEGROS
+# (3-dic: visten de negro, no de verde oscuro), el verde oscuro que toma su recorte con el césped
+# detrás. Un negro puro no tiene tono y no votaría: la referencia es el tono de su prototipo.
 REFERENCIAS = "#ffffff,#1f6b3a"
 EQUIPO = {"A": "A", "B": "B", "portero_A": "A", "portero_B": "B"}
 
@@ -92,14 +94,14 @@ def main() -> None:
     ap.add_argument(
         "--colores-ref",
         default=REFERENCIAS,
-        help="color real de A (Blancos) y de B (Verdes): A/B se ordenan por el meta",
+        help="color de A (Blancos) y de B (Negros) en la feature: A/B se ordenan por el meta",
     )
     a = ap.parse_args()
     a.salida.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(a.csv)
     colores = dict(COLORES)
     if hay_que_intercambiar(colores_del_meta(a.csv), a.colores_ref.split(",")):
-        # A/B salen arbitrarios en cada pasada: aquí A es el equipo verde. Se intercambian las
+        # A/B salen arbitrarios en cada pasada: aquí A es el equipo negro. Se intercambian las
         # etiquetas en memoria y, para la superposición (que lee el CSV), los colores.
         print("· A/B intercambiados según los colores del meta")
         df = intercambiar_etiquetas(df)

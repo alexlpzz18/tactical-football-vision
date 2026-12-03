@@ -17,8 +17,8 @@ def _filas(ident, ts, x, etiqueta, y=32.0, real=1):
 
 
 def _partido(t_portero: float) -> pd.DataFrame:
-    """Blancos (A) defienden x=100 y viven a la derecha; verdes (B) a la izquierda. El portero de A
-    viste como B y está etiquetado «B»; dentro de su identidad hay también un verde de campo.
+    """Blancos (A) defienden x=100 y viven a la derecha; negros (B) a la izquierda. El portero de A
+    sale con el color de B y está etiquetado «B»; en su identidad hay también un negro de campo.
     """
     ts = np.arange(0, 6, 0.12)
     filas = []
@@ -26,7 +26,7 @@ def _partido(t_portero: float) -> pd.DataFrame:
         filas += _filas(10 + k, ts, 70 + 3 * k, "A", y=10 + 10 * k)
         filas += _filas(20 + k, ts, 30 - 3 * k, "B", y=10 + 10 * k)
     filas += _filas(30, ts, 5, "portero_B")  # el portero de B, ya coronado
-    # la quimera: 0-t s es el portero de A (x=97), luego un verde de campo en el medio
+    # la quimera: 0-t s es el portero de A (x=97), luego un negro de campo en el medio
     tp = ts[ts < t_portero]
     filas += _filas(1, tp, 97, "B")
     filas += _filas(1, ts[ts >= t_portero], 45, "B", y=20)
@@ -57,7 +57,7 @@ def test_un_tramo_sostenido_se_parte_y_se_corona_sin_tocar_el_resto():
     resto = nuevo[nuevo.id_jugador == 1]
     assert set(resto.etiqueta) == {"B"} and set(resto.x_m) == {
         45.0
-    }  # el verde sigue verde
+    }  # el negro sigue negro
     assert len(nuevo) == len(df)
 
 

@@ -4,7 +4,10 @@ import pandas as pd
 
 from src.report.nombres_equipos import hay_que_intercambiar, intercambiar_etiquetas
 
-REF = ["#ffffff", "#1f6b3a"]  # Blancos, Verdes (alevín B)
+REF = [
+    "#ffffff",
+    "#1f6b3a",
+]  # Blancos, Negros (alevín B; el tono verdoso de su prototipo)
 
 
 def test_produccion_del_alevin_b_no_se_toca():
@@ -12,7 +15,7 @@ def test_produccion_del_alevin_b_no_se_toca():
     assert not hay_que_intercambiar({"A": "#b7e2eb", "B": "#c6ebd6"}, REF)
 
 
-def test_la_pasada_conf010_con_el_verde_en_A_se_intercambia():
+def test_la_pasada_conf010_con_el_negro_en_A_se_intercambia():
     assert hay_que_intercambiar({"A": "#c6ebd6", "B": "#b7e2eb"}, REF)
     assert hay_que_intercambiar({"A": "#d5ebd6", "B": "#a9c8eb"}, REF)  # parte 2
 

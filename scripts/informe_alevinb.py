@@ -153,7 +153,7 @@ def main() -> None:
     ap.add_argument(
         "--equipo", default="B", choices=["A", "B"], help="el equipo del informe"
     )
-    ap.add_argument("--nombres", default="Blancos,Verdes", help="nombre de A y de B")
+    ap.add_argument("--nombres", default="Blancos,Negros", help="nombre de A y de B")
     ap.add_argument("--titulo", default="Alevín B · primera parte")
     ap.add_argument(
         "--clips", default="", help="desde:hasta (s del archivo), por comas"

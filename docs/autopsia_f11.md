@@ -497,3 +497,118 @@ pide ~1 CU de GPU.
 - **GT de equipo, alevín A**: `outputs/hoja_equipos_alevina/index.html`, **267** (en 60 s no hay frames
   para 300 estratificados), con la corrección de lente de la pata (`hoja_equipos_clic.py --k1 --k2`,
   nuevo: las cajas del caché están en el fotograma corregido). Equipos: blanco y amarillo.
+
+---
+
+# Árbitro, brillo relativo y cajas dobles (3-dic-2026, tarde)
+
+⚠️ **Corrección de Alex**: el rival del alevín B viste de **NEGRO**, no de verde oscuro. En lo
+anterior de este documento, «verdes» = los negros. Corregido en nombres, notas y configs
+(`demo_alevinb.py`, `informe_alevinb.py`, hojas, `nombres_equipos.py`, docstrings, tests). La
+referencia de color interna de los negros sigue siendo #1f6b3a: es el tono VERDOSO que toma su
+prototipo en la feature (el césped se cuela en un recorte oscuro), no su camiseta. Ojo: el portero
+de los blancos SÍ viste de verde; el color lo junta con los negros.
+
+## Nueva verdad de equipo: la hoja de 300 de Alex (alevín B p1)
+
+137 blancos, 113 negros, 15 porteros, 13 árbitros, 17 «no juega», 5 dudosos
+(`outputs/hoja_equipos_alevinb/marcas_hoja_equipos_alevinb.csv`). La del alevín A no se marca (Alex,
+sin tiempo): lo medido aquí es de UN partido.
+
+**Acierto de equipo de la pizarra sobre los 250 jugadores de campo: 86,4 %** (cerca 98,9 · media
+92,0 · **lejos 69,3 %**); los 13 árbitros contados en un equipo. Ni el bloque 1 ni el 2a lo mueven
+(no tocan la etiqueta de los jugadores de campo). Las filas que el 2a parte se buscan por posición.
+
+## 2b. La pista Viterbi del árbitro en el alevín B (validación)
+
+- **Banda** con las 95 marcas de Alex (75 árbitros) + 9 árbitros y 157 jugadores de las hojas de la
+  autopsia, rejilla H0 × H1 × S0 × V0: meseta con H0 indiferente (24-40), **H ≤ 70, S ≥ 60,
+  V ≥ 150** (AUC 0,992; la provisional 28-55/120/150 daba 0,982). Centro: **(32, 70, 60, 150)**.
+  **Validación independiente** (13 árbitros y 265 jugadores de la hoja de equipo, muestreados sin
+  mirar el color): AUC **0,922** (provisional 0,807); 11 de 13 árbitros por encima del p99 de los
+  jugadores (0,004); los 2 que dan 0, a contraluz o en el reflejo.
+- **Modelo de emisión** (`configs/arbitro_viterbi_alevinb.json`): mismos bins que el benjamín,
+  97 árbitros y 441 jugadores.
+- **Caché de chaleco** en el Mac (`cache_chaleco.py`, ffmpeg CLI, CPU, ~20 min):
+  `data/tracking_alevinb/cache_chaleco_alevinb_p1.pkl`.
+
+| alevín B p1 | sin pista | con pista |
+|---|---|---|
+| más de 11 (blancos · negros) | 32,7 · 24,0 | **32,3 · 11,3** |
+| cambios A↔B/min | 58,3 | 55,9 |
+| cambios de color/min (incluye «otro») | 59,1 | **142,9** |
+| árbitro contado en un equipo (hoja de Alex) | 13/13 | **2/13** |
+| jugadores y porteros pasados a «otro» (hoja de Alex) | 0/265 | **0/265** |
+| filas de la pista que son el árbitro (hoja de 32 al azar) | — | **32/32** |
+| frames con pista | — | 85 % |
+
+Criterios del plan: precisión ≥ 90 % (32/32), árbitro en A/B −85 % (≥ 70), los negros bajan; el
+mini-GT no cambia (88,6 %, el mismo que sin pista). **Coste**: los cambios de color totales se
+multiplican por 2,4 porque el árbitro vivía dentro de quimeras: la ficha alterna negro/«otro» según
+a quién lleve. El arreglo natural es el del portero: partir la pista del árbitro en su propia
+identidad. Encendida en `team_classification_alevinb.yaml` como validación.
+
+⚠️ Las patas del banco con otro caché (p2, `_conf010`) apuntan a SU caché de chaleco: la del p1
+tiene los índices de otro caché y la puntuación caería sobre otras cajas sin error.
+
+**Automatizar la banda (propuesta, 3 líneas)**:
+1. Por partido, los píxeles brillantes y saturados (S ≥ 60, V ≥ 150) del torso SIN máscara de las
+   detecciones que se mueven dentro del campo, en un histograma de tono.
+2. Los dos equipos ocupan sus modos; el árbitro es el modo saturado que NO está en ningún
+   prototipo de equipo y que como mucho UNA persona lleva a la vez (≈ 1 por frame, por todo el
+   campo).
+3. Banda = ese modo ± su anchura, con S0/V0 del p10 de sus píxeles; se valida con la propia pista
+   (precisión en una hoja y 0 jugadores robados) antes de usarla.
+
+## La prueba del brillo relativo (blancos contra negros), sin entrenar nada
+
+`scripts/prueba_brillo_relativo.py`: por recorte, mediana de V de los píxeles del torso que NO son
+fondo (|Δ BGR| ≥ 30 respecto al fondo mediano de la cámara fija) menos la del fondo en esos mismos
+píxeles. Criterio escrito antes de medir y umbral NATURAL 0 (más claro que el fondo = blanco), sin
+ajustar nada al partido.
+
+| | AUC v_rel | acierto umbral 0 | acierto SigLIP del recorte | AUC brillo absoluto |
+|---|---|---|---|---|
+| total (137 · 110) | **0,975** | **93,9 %** | 90,7 % | 0,876 |
+| delante de la valla (17 · 11) | **1,0** | **89,3 %** | 60,7 % | 0,877 |
+| franja lejana (51 · 35) | 0,949 | **88,4 %** | 76,7 % | 0,826 |
+| franja media | 0,983 | 94,6 % | 97,3 % | 0,882 |
+| franja cercana | 1,0 | 98,9 % | 98,9 % | 0,944 |
+
+**Los tres criterios se cumplen** (AUC ≥ 0,95 y ≥ 0,90 delante de la valla; gana a SigLIP lejos y
+delante de la valla; ≥ 85 % en las tres franjas). Lo que separa es el CONTRASTE con el fondo, no el
+brillo absoluto. Límites: un partido; solo vale cuando los dos equipos difieren en brillo (en el
+alevín A, blanco contra amarillo, los dos son más claros que el césped), así que en producción iría
+detrás de un selector por partido (como SigLIP) y combinado con él donde SigLIP falla (lejos).
+
+## Cajas que engloban a dos jugadores: cuántas y de dónde salen
+
+`scripts/diagnostico_cajas_dobles.py`.
+
+- **Censo por forma (caché, 321.150 cajas en el campo)**: una persona mide de ancho 0,38 veces su
+  alto (mediana). Con ancho/alto ≥ 0,75 y alto normal para su fila salen 783 cajas (0,24 %, 0,05
+  por frame), pero a ojo (`outputs/cajas_dobles/hoja_anchas.jpg`) solo ~10 de 40 son dos jugadores:
+  el resto son jugadores corriendo con las piernas abiertas y 5 carteles. **La forma no las
+  encuentra**: dos jugadores solapados en profundidad no hacen la caja más ancha. En las hojas de la
+  autopsia, ~6 % de las cajas de jugador bien etiquetadas contenían a dos personas.
+- **Origen** de 18 cajas dobles CONFIRMADAS a ojo (las ~10 del censo + las fundidas de las hojas):
+  SAHI repetido en CPU como producción (cortes 4 × 2 con solape 0,2 + imagen entera, umbral 0,05) y
+  predicciones ANTES de fusionar. Control: la CPU reproduce 13 de las 18 cajas del caché (dirección,
+  no número exacto).
+
+| origen | cajas |
+|---|---|
+| (b) **predicción directa** del modelo: ya saca una caja para dos (IoU ≥ 0,85) | 7 (en 2, la fusión además se traga las individuales) |
+| (a) **creada por la fusión**: el modelo predice a los dos por separado y GREEDYNMM (IOS 0,5) los une | 5 |
+| mixta: una caja casi doble del modelo (IoU 0,55-0,82) más 2-4 individuales dentro que la fusión une | 6 |
+
+**La fusión interviene en ~11 de 18 y el modelo solo, en ~5.** La que lo causa es la de producción
+de SAHI: `postprocess_type` GREEDYNMM con `match_metric` IOS y umbral 0,5 (los valores por defecto):
+dos cajas se fusionan si su solape cubre la mitad de la más pequeña, y la caja resultante es la
+UNIÓN. Corregirla sin reentrenar ya se intentó dos veces y está cerrado: IOU en vez de IOS mete
+fragmentos de cuerpo (`docs/ios_vs_iou_jugadores.md`) y una fusión que no absorbe cajas de altura
+completa deja la caja doble como falso positivo (`docs/segunda_opinion_27nov.md`). Una tercera vía,
+no probada, sería NMS (quedarse con la caja de más confianza en vez de unir): quitaría las 5
+«creadas por la fusión», no las directas, y pide redetectar (GPU). Las directas son **evidencia
+para el reentreno**: etiquetar a cada jugador en su caja aunque estén pegados (el 13 % de las que
+faltan en el tercio lejano del alevín A ya salía de ahí).

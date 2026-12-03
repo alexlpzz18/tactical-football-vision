@@ -204,8 +204,8 @@ def lados_por_ultimo_defensa(
 
     En cada instante con al menos `min_personas` en el tercio de una portería, el SEGUNDO más
     profundo (el primero suele ser el portero, cuya etiqueta de color no vale) es casi siempre un
-    defensa de quien defiende esa portería. Medido: alevín B p1 verde 68 % abajo / blanco 60 %
-    arriba; p2 blanco 68 % / verde 83 %; alevín A 76 % / 98 %; benjamín 78 % / 85 %. En los cuatro
+    defensa de quien defiende esa portería. Medido: alevín B p1 negro 68 % abajo / blanco 60 %
+    arriba; p2 blanco 68 % / negro 83 %; alevín A 76 % / 98 %; benjamín 78 % / 85 %. En los cuatro
     casos coincide con dónde están los porteros.
 
     Args:

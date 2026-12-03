@@ -1,0 +1,32 @@
+{
+ "bins": [
+  0.0,
+  0.002,
+  0.005,
+  0.01,
+  0.02,
+  0.05,
+  0.1,
+  0.2,
+  1.0001
+ ],
+ "log_lr": [
+  -3.229068689539489,
+  1.453062537584731,
+  1.453062537584731,
+  0.35445024891662125,
+  1.0475974294765666,
+  1.453062537584731,
+  1.8585276456928954,
+  4.831787063394827
+ ],
+ "n_arbitro": 97,
+ "n_jugador": 441,
+ "banda": [
+  32,
+  70,
+  60,
+  150
+ ],
+ "origen": "docs/autopsia_f11.md (bloque 2b): hoja de 95 candidatos marcada por Alex + 13 árbitros y 265 jugadores de su hoja de equipo + 9/157 de las hojas de la autopsia"
+}

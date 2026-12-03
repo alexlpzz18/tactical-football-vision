@@ -271,6 +271,18 @@ agregacion_dist_max_prototipo_nota: ver arriba
 # El arquetipo NEGRO está declarado pero inactivo: la feature de color es
 # un histograma HS y sin V el negro no se distingue del blanco.
 arbitro:
+  # PISTA VITERBI DEL ÁRBITRO EN F11 (docs/autopsia_f11.md, bloque 2b; VALIDACIÓN aprobada por Alex el
+  # 3-dic-2026). La misma pista del benjamín con la banda LIMA del árbitro del alevín B (32-70 / 60 /
+  # 150; AUC 0,99 en 95 candidatos marcados por Alex y 0,92 en su hoja de equipo, independiente) y
+  # un modelo de emisión estimado con 97 árbitros y 441 jugadores. Medido: árbitro contado en un
+  # equipo 13/13 → 2/13 (hoja de Alex), 0/265 jugadores y porteros robados, 32/32 filas de la pista
+  # son el árbitro, negros por encima de 11: 24,0 → 11,3 %. Coste: la ficha que llevaba al árbitro
+  # dentro de una quimera alterna negro/«otro» (cambios de color 59 → 143/min; A↔B no suben).
+  # ⚠️ La banda es POR PARTIDO: antes de producción tiene que estimarse sola (docs/autopsia_f11.md).
+  viterbi:
+    activo: true
+    variante: anade
+    modelo_emision: configs/arbitro_viterbi_alevinb.json
   # ⚠️ LIMITACIÓN CONOCIDA Y ACEPTADA (26-ago-2026): la exclusividad NO
   # se abstiene. Si en el tramo no hay árbitro, corona igualmente al mejor
   # candidato del tercer grupo. No es una regresión —ese candidato ya
@@ -365,7 +377,7 @@ siglip:
 # y cuenta para el rival. Un tramo sostenido (≥ min_s) en que una fila etiquetada como del RIVAL es
 # la más profunda dentro del área de una portería sin portero coronado se parte en una identidad
 # nueva y se corona como portero de quien defiende esa portería (lados deducidos del CSV por el
-# último defensa, por mitad). Hoja de 40 tramos del alevín B: ~38 de 40 eran el portero. Verdes por
+# último defensa, por mitad). Hoja de 40 tramos del alevín B: ~38 de 40 eran el portero. Negros por
 # encima de 11: 29,8 → 24,0 %; cambios A↔B sin subir. min_s 2,0: con 1 s, los tramos de 1,1-1,4 s
 # coronaban a jugadores en balón parado (salvaguarda de Alex).
 portero_por_tramo:

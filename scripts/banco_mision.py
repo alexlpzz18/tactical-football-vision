@@ -71,6 +71,9 @@ PATAS = {
     },
     "alevinb": {
         "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
+        # puntuación de chaleco del árbitro (scripts/cache_chaleco.py, banda lima 32-70/60/150;
+        # docs/autopsia_f11.md, 2b). Solo la lee la pista Viterbi si está encendida.
+        "cache_chaleco": "data/tracking_alevinb/cache_chaleco_alevinb_p1.pkl",
         "campo": (100.0, 64.0),
         "por_equipo": 11,
     },
@@ -81,6 +84,8 @@ PATAS = {
         "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
         "cache": "data/tracking_alevinb/cache_alevinb_p1_conf010.pkl",
         "cache_colores": "data/tracking_alevinb/colores_v2_alevinb_p1_conf010.pkl",
+        # SU caché de chaleco: la del p1 tiene los índices de OTRO caché (docs/autopsia_f11.md, 2b)
+        "cache_chaleco": "data/tracking_alevinb/cache_chaleco_alevinb_p1_conf010.pkl",
         "campo": (100.0, 64.0),
         "por_equipo": 11,
         "mini_gt": True,
@@ -93,6 +98,8 @@ PATAS = {
         "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
         "cache": "data/tracking_alevinb/cache_alevinb_p2.pkl",
         "cache_colores": "data/tracking_alevinb/colores_v2_alevinb_p2.pkl",
+        # SU caché de chaleco: la del p1 tiene los índices de OTRO caché (docs/autopsia_f11.md, 2b)
+        "cache_chaleco": "data/tracking_alevinb/cache_chaleco_alevinb_p2.pkl",
         "video": "data/raw/alevinb_p2.mp4",
         "campo": (100.0, 64.0),
         "por_equipo": 11,
@@ -102,6 +109,8 @@ PATAS = {
         "config": "data/tracking_alevinb/config_alevinb_p1.yaml",
         "cache": "data/tracking_alevinb/cache_alevinb_p2_conf010.pkl",
         "cache_colores": "data/tracking_alevinb/colores_v2_alevinb_p2_conf010.pkl",
+        # SU caché de chaleco: la del p1 tiene los índices de OTRO caché (docs/autopsia_f11.md, 2b)
+        "cache_chaleco": "data/tracking_alevinb/cache_chaleco_alevinb_p2_conf010.pkl",
         "video": "data/raw/alevinb_p2.mp4",
         "campo": (100.0, 64.0),
         "por_equipo": 11,

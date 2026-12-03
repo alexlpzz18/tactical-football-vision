@@ -126,7 +126,7 @@ def main() -> None:
         PAGINA.replace("__ITEMS__", json.dumps(items))
         .replace("__TITULO__", "candidatos a árbitro (alevín B, parte 1)")
         .replace("__E1__", "blanco")
-        .replace("__E2__", "verde oscuro")
+        .replace("__E2__", "negro")
         .replace("__ID__", a.salida.name)
         .replace('franja " + it.franja', 'grupo oculto"')
     )

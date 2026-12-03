@@ -1,7 +1,7 @@
 """Qué etiqueta (A o B) es cada equipo con NOMBRE, por el color que guarda el meta.
 
 Problema (1-dic-2026): A y B salen del orden de los grupos del clasificador, que es arbitrario en
-cada pasada. Con los cachés de la opción 1 del alevín B, el equipo verde salió como A (en
+cada pasada. Con los cachés de la opción 1 del alevín B, el equipo negro salió como A (en
 producción era B), y el informe y la demo, que daban por hecho «A = Blancos», habrían puesto los
 nombres al revés sin avisar.
 
@@ -13,6 +13,11 @@ referencia pesa por su saturación: un blanco no tiene tono y no vota; decide el
 Medido en las tres pasadas del alevín B que hay hoy: los prototipos son pasteles (#b7e2eb tono
 192° y #c6ebd6 tono 146° en producción), pero el verde de referencia (tono ~123°) cae siempre
 claramente más cerca del prototipo verdoso.
+
+⚠️ (3-dic-2026, corrección de Alex) el rival del alevín B viste de NEGRO, no de verde oscuro. Un
+negro no tiene tono ni saturación y no votaría: la referencia #1f6b3a es el tono VERDOSO que toma
+su prototipo en la feature (el césped se cuela en un recorte oscuro de 15-40 px), no el de su
+camiseta.
 """
 
 import colorsys

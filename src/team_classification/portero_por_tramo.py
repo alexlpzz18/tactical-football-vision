@@ -1,10 +1,10 @@
 """El PORTERO por TRAMO sostenido, no por identidad entera (bloque 2a, docs/autopsia_f11.md).
 
-Problema (alevín B, 3-dic-2026): el portero de los blancos viste de verde, como el rival. La regla
-de siempre (`aplicar_regla_portero_ultimo_hombre`) corona IDENTIDADES enteras, y la suya es una
-quimera: la 885 dura 414 s, mezcla 1.829 filas A con 1.600 B y es último hombre solo el 17 % del
-tiempo. No se corona, se queda con su color y cuenta como un verde de campo: `portero_A` existe en
-el 64 % de los frames y `portero_B` en el 99,8 %.
+Problema (alevín B, 3-dic-2026): el portero de los blancos viste de verde y el color lo junta con
+los NEGROS (el rival). La regla de siempre (`aplicar_regla_portero_ultimo_hombre`) corona
+IDENTIDADES enteras, y la suya es una quimera: la 885 dura 414 s, mezcla 1.829 filas A con 1.600
+B y es último hombre solo el 17 % del tiempo. No se corona, se queda con su color y cuenta como un
+negro de campo: `portero_A` existe en el 64 % de los frames y `portero_B` en el 99,8 %.
 
 Qué hace esto, sobre el CSV ya etiquetado (antes de quitar fantasmas):
 
