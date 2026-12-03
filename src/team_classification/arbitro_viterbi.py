@@ -49,6 +49,10 @@ class ParametrosArbitroViterbi:
     # componente: un salto de un frame por temblor del pie ya no arrastra la predicción
     # (docs/diagnostico_23oct_d.md, bloque 6).
     velocidad_pasos: int = 1
+    # Las filas de la pista salen de sus identidades a UNA identidad propia del árbitro al exportar
+    # (docs/autopsia_f11.md, 2b): sin esto la quimera que lo llevaba dentro alterna en la pizarra
+    # entre su equipo y «otro» (cambios de color 59 → 143/min en el alevín B).
+    partir_identidad: bool = False
     control_permutar_semilla: int | None = None  # SOLO control del diagnóstico
 
     @classmethod
@@ -242,6 +246,55 @@ def pista_del_arbitro(
         100 * len(pista) / max(n, 1),
     )
     return pista
+
+
+def filas_de_la_pista(identidades, pista: dict[int, int]) -> set[tuple[int, int]]:
+    """{(id de identidad, frame)} de las observaciones que son la pista del árbitro."""
+    filas = set()
+    for i, ident in enumerate(identidades, start=1):
+        for tr in ident:
+            for f, j in tr.det_idxs:
+                if pista.get(int(f)) == int(j):
+                    filas.add((i, int(f)))
+    return filas
+
+
+def partir_pista(df, filas: set[tuple[int, int]]):
+    """(CSV con la pista del árbitro en una identidad PROPIA, filas movidas).
+
+    Se mueven las filas reales de la pista y las interpoladas que caen ENTRE dos filas de la pista
+    de la misma identidad (el hueco es del árbitro, no de quien la quimera lleve antes o después).
+    Todas a un id nuevo con etiqueta `otro`.
+    """
+    import numpy as np
+
+    if not filas or df.empty:
+        return df, 0
+    df = df.sort_values(["id_jugador", "tiempo_s"]).copy()
+    clave = list(zip(df.id_jugador.astype(int), df.frame.astype(int)))
+    es_pista = np.array([k in filas for k in clave]) & (df.es_real.to_numpy() == 1)
+    mover = es_pista.copy()
+    ident = df.id_jugador.to_numpy()
+    real = df.es_real.to_numpy() == 1
+    i = 0
+    while i < len(df):
+        if real[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(df) and not real[j + 1] and ident[j + 1] == ident[i]:
+            j += 1
+        antes = i > 0 and ident[i - 1] == ident[i] and es_pista[i - 1]
+        despues = j + 1 < len(df) and ident[j + 1] == ident[i] and es_pista[j + 1]
+        if antes and despues:
+            mover[i : j + 1] = True  # noqa: E203
+        i = j + 1
+    nuevo = int(df.id_jugador.max()) + 1
+    df.loc[mover, "id_jugador"] = nuevo
+    df.loc[mover, "etiqueta"] = "otro"
+    if "equipo" in df.columns:
+        df.loc[mover, "equipo"] = 2
+    return df, int(mover.sum())
 
 
 def aplicar_pista(

@@ -420,3 +420,17 @@ arbitro:
   margen_equipo: 0.0
   activo: true
   min_observaciones: 25
+
+# BRILLO RELATIVO AL FONDO (docs/autopsia_f11.md, 3-dic-2026): equipo claro contra equipo oscuro,
+# con SELECTOR AUTOMÁTICO por partido (no es un interruptor del partido: decide solo, sin GT, con las
+# detecciones limpias de la zona cercana y media). Se enciende si las medianas de los dos equipos
+# caen a lados opuestos del fondo y separan ≥ min_separacion desviaciones robustas; entonces vota en
+# las cajas por debajo de la altura mediana del partido. Necesita rutas.cache_brillo
+# (scripts/cache_brillo_relativo.py); sin ella no hace nada. Criterio fijado antes de medir.
+# ⚠️ APAGADO hasta la decisión de Alex (3-dic): no mejora todo a la vez (alevín B: blancos >11
+# 32,2 → 19,9 % y acierto lejos 69 → 77 %, pero negros >11 10,8 → 15,4 % y cambios A↔B +25 %;
+# alevín A: 5 métricas mejoran y «más de 11» de un equipo sube; benjamín: se apaga solo).
+brillo_relativo:
+  activo: false
+  min_separacion: 2.0
+  min_por_equipo: 50

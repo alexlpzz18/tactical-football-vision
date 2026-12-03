@@ -34,6 +34,7 @@ PATAS = {
     "benja": {
         "config": "configs/processor_benja_v2color.yaml",
         "cache_chaleco": "data/tracking_benja/cache_chaleco_benja.pkl",
+        "cache_brillo": "data/tracking_benja/cache_brillo_benja_v2color.pkl",
         "gt": "data/annotations/gt_benja/annotations.xml",
         "homografia": "data/calibracion_benja/homografia_benja.npy",
         "offset": 9750,
@@ -42,6 +43,7 @@ PATAS = {
     },
     "benja_p1": {
         "config": "configs/processor_benja_parte_entera.yaml",
+        "cache_brillo": "data/tracking_benja/cache_brillo_benja_p1.pkl",
         "cache_colores": "data/tracking_benja/colores_v2_benja_p1.pkl",
         "gt": "data/annotations/gt_benja/annotations.xml",
         "homografia": "data/calibracion_benja/homografia_benja.npy",
@@ -63,6 +65,7 @@ PATAS = {
     },
     "villa": {
         "config": "configs/processor.yaml",
+        "cache_brillo": "data/tracking/cache_brillo_v4pre.pkl",
         "gt": "data/annotations/ground_truth_tracking/annotations.xml",
         "homografia": "data/calibracion/homografia.npy",
         "offset": 7500,
@@ -74,6 +77,8 @@ PATAS = {
         # puntuación de chaleco del árbitro (scripts/cache_chaleco.py, banda lima 32-70/60/150;
         # docs/autopsia_f11.md, 2b). Solo la lee la pista Viterbi si está encendida.
         "cache_chaleco": "data/tracking_alevinb/cache_chaleco_alevinb_p1.pkl",
+        # brillo relativo al fondo por detección (scripts/cache_brillo_relativo.py)
+        "cache_brillo": "data/tracking_alevinb/cache_brillo_alevinb_p1.pkl",
         "campo": (100.0, 64.0),
         "por_equipo": 11,
     },
@@ -141,7 +146,7 @@ def correr(pata: str, nombre: str, tracking: dict, equipos: dict) -> Path:
     for k, v in list(cfg["rutas"].items()):
         if isinstance(v, str) and v.startswith("data/"):
             cfg["rutas"][k] = str(R / v)
-    for clave in ("cache", "cache_colores", "cache_chaleco", "video"):
+    for clave in ("cache", "cache_colores", "cache_chaleco", "cache_brillo", "video"):
         if clave in d:
             cfg["rutas"][clave] = str(R / d[clave])
     carpeta = SALIDA / pata

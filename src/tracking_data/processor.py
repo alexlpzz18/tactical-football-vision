@@ -1244,10 +1244,24 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
     # del YAML de equipos, apagado por defecto: si la consistencia física prefiere SigLIP, el voto
     # por ventana decide con sus etiquetas.
     etiquetas_siglip, informe_siglip = None, None
+    filas_arbitro = None  # filas de la pista del árbitro, si se parte en su identidad
     cfg_sig = (cfg_equipos or {}).get("siglip") or {}
     if clasificador is not None and cfg_sig.get("activo", False):
         etiquetas_siglip, informe_siglip = _etiquetas_siglip(
             cfg, cfg_equipos, cfg_sig, identidades, colores_equipos, datos, clasificador
+        )
+    # BRILLO RELATIVO AL FONDO con selector automático por partido (brillo_relativo.activo del YAML
+    # de equipos + rutas.cache_brillo; docs/autopsia_f11.md): si los dos equipos separan en brillo
+    # frente al fondo (uno más claro y otro más oscuro), en las cajas pequeñas vota el brillo.
+    informe_brillo = None
+    cfg_br = (cfg_equipos or {}).get("brillo_relativo") or {}
+    if (
+        clasificador is not None
+        and cfg_br.get("activo", False)
+        and (cfg.get("rutas") or {}).get("cache_brillo")
+    ):
+        etiquetas_siglip, informe_brillo = _etiquetas_brillo(
+            cfg, cfg_br, datos, colores_equipos, clasificador, etiquetas_siglip
         )
     if tope_activo:
         etiquetas_por_obs = etiquetas_tope  # vacío con `unidad: identidad`
@@ -1314,6 +1328,10 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             clasificador,
             params_vit,
         )
+        if params_vit.partir_identidad:
+            from src.team_classification.arbitro_viterbi import filas_de_la_pista
+
+            filas_arbitro = filas_de_la_pista(identidades, pista)
 
     trayectorias, equipos = postprocesar(
         identidades,
@@ -1337,13 +1355,68 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
         colores_equipo=colores_equipo,
         etiquetas_por_obs=etiquetas_por_obs,
         informe_seleccion=(
-            {**(informe_seleccion or {}), "siglip": informe_siglip}
-            if informe_siglip is not None
+            {
+                **(informe_seleccion or {}),
+                **({"siglip": informe_siglip} if informe_siglip is not None else {}),
+                **(
+                    {"brillo_relativo": informe_brillo}
+                    if informe_brillo is not None
+                    else {}
+                ),
+            }
+            if informe_siglip is not None or informe_brillo is not None
             else informe_seleccion
         ),
         cfg_fichas=cfg_tracking.get("fichas"),
         cfg_fantasmas=cfg_tracking.get("quitar_fantasmas"),
         cfg_portero_tramo=(cfg_equipos or {}).get("portero_por_tramo"),
+        filas_arbitro=filas_arbitro,
+    )
+
+
+def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_siglip):
+    """(etiquetas externas, informe): las de siempre o, si el selector se enciende, combinadas.
+
+    La etiqueta «de siempre» de cada detección es la de SigLIP si el partido la usa y, si no, la del
+    color de su recorte. El selector solo mira detecciones LIMPIAS (alto ≥ la mediana del partido y
+    sin solaparse con otra caja); ver src/team_classification/brillo_relativo.py.
+    """
+    from src.team_classification.brillo_relativo import (
+        alinear,
+        detecciones_limpias,
+        etiquetas_combinadas,
+        seleccionar,
+    )
+    from src.tracking.cache_io import cargar_cache
+
+    largo, ancho = cfg["campo_m"]["largo"], cfg["campo_m"]["ancho"]
+    crudo = cargar_cache(cfg["rutas"]["cache"])["cache"]
+    with open(cfg["rutas"]["cache_brillo"], "rb") as fh:
+        vrel = alinear(pickle.load(fh), crudo, datos["cache"])
+    alturas = {
+        (e["frame_idx"], j): float(d[5] - d[3])
+        for e in datos["cache"]
+        for j, d in enumerate(e["dets"])
+        if 0 <= d[0] <= largo and 0 <= d[1] <= ancho
+    }
+    alto_corte = float(np.median(list(alturas.values()))) if alturas else 0.0
+    etiqueta_de = etiquetas_siglip or {
+        k: clasificador.predict_color(v, solo_equipos=True) for k, v in colores.items()
+    }
+    informe = seleccionar(
+        vrel,
+        etiqueta_de,
+        detecciones_limpias(datos["cache"], alto_corte) & set(alturas),
+        float(cfg_br.get("min_separacion", 2.0)),
+        int(cfg_br.get("min_por_equipo", 50)),
+    )
+    informe["alto_corte_px"] = round(alto_corte, 1)
+    logger.info("Brillo relativo: %s", informe)
+    if not informe["activo"]:
+        return etiquetas_siglip, informe
+    return (
+        etiquetas_combinadas(vrel, etiqueta_de, alturas, alto_corte, informe["claro"]),
+        informe,
     )
 
 
@@ -1512,6 +1585,7 @@ def exportar_posiciones(
     cfg_fichas: dict | None = None,
     cfg_fantasmas: dict | None = None,
     cfg_portero_tramo: dict | None = None,
+    filas_arbitro: set | None = None,
 ) -> pd.DataFrame:
     """Escribe el CSV de posiciones y el meta JSON (formato compatible).
 
@@ -1627,6 +1701,17 @@ def exportar_posiciones(
             df, largo, ancho, ParametrosPorteroTramo.desde_dict(cfg_portero_tramo)
         )
 
+    # LA PISTA DEL ÁRBITRO EN SU IDENTIDAD (arbitro.viterbi.partir_identidad, docs/autopsia_f11.md
+    # 2b): sus filas salen de las quimeras que lo llevaban dentro a una identidad propia.
+    n_filas_arbitro = None
+    if len(df) and filas_arbitro:
+        from src.team_classification.arbitro_viterbi import partir_pista
+
+        df, n_filas_arbitro = partir_pista(df, filas_arbitro)
+        logger.info(
+            "Pista del árbitro: %d filas a su propia identidad", n_filas_arbitro
+        )
+
     # FANTASMAS (src/tracking/fantasmas.py): filas interpoladas pegadas (≤ radio_m) a una detección
     # real del mismo equipo o de un portero. Solo se quitan filas interpoladas. Apagado por defecto.
     n_fantasmas = None
@@ -1662,6 +1747,7 @@ def exportar_posiciones(
         "fichas": informe_fichas,
         "fantasmas_quitados": n_fantasmas,
         "portero_por_tramo": informe_portero_tramo,
+        "filas_pista_arbitro_partidas": n_filas_arbitro,
         "n_identidades": len(identidades),
         "equipos": {
             etiqueta: sum(1 for e in equipos.values() if e == etiqueta)

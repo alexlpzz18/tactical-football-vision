@@ -612,3 +612,61 @@ no probada, sería NMS (quedarse con la caja de más confianza en vez de unir): 
 «creadas por la fusión», no las directas, y pide redetectar (GPU). Las directas son **evidencia
 para el reentreno**: etiquetar a cada jugador en su caja aunque estén pegados (el 13 % de las que
 faltan en el tercio lejano del alevín A ya salía de ahí).
+
+---
+
+# Pista del árbitro partida, brillo relativo integrado y banda automática (3-dic-2026, noche)
+
+## 1. La pista del árbitro en su propia identidad
+
+`arbitro.viterbi.partir_identidad` (`arbitro_viterbi.filas_de_la_pista` y `partir_pista`): al
+exportar, las filas de la pista y las interpoladas que caen entre dos de ellas salen de las
+quimeras a UNA identidad propia del árbitro. Encendido en `team_classification_alevinb.yaml`.
+
+| alevín B p1 | pista sin partir | pista partida |
+|---|---|---|
+| cambios de color/min | 142,9 | **58,3** |
+| negros más de 11 | 11,3 % | **10,8 %** |
+| jugadores y porteros a «otro» (hoja de Alex) | 0/265 | **0/265** |
+| árbitro contado en un equipo | 2/13 | 2/13 |
+| apariciones/min | 263 | 310 |
+| saltos/min | 6,1 | 7,7 |
+
+Coste: la quimera se queda con huecos donde estaba el árbitro y la ficha del árbitro salta cuando
+la pista cambia de detección.
+
+## 2. Brillo relativo con selector automático: integrado, APAGADO hasta decisión
+
+`src/team_classification/brillo_relativo.py` (lógica), `scripts/cache_brillo_relativo.py` (caché
+por partido en CPU, fondo mediano de la cámara fija) y `processor._etiquetas_brillo`. Selector
+fijado antes de medir: medianas de los dos equipos a lados opuestos de 0 y separación ≥ 2
+desviaciones robustas, con ≥ 50 detecciones limpias por equipo (alto ≥ la mediana del partido y sin
+solaparse). Con el selector encendido vota el brillo en las cajas por debajo de la altura mediana.
+
+| partido | decisión del selector | efecto |
+|---|---|---|
+| alevín B p1 (blanco · negro) | **encendido** (+32 · −46, separación 5,6) | blancos más de 11 32,2 → **19,9 %**; acierto de equipo (hoja de Alex) 86,4 → **88,8 %**, lejos 69,3 → **77,3 %**; pero negros más de 11 10,8 → 15,4 %, media 92,0 → 90,7 % y cambios A↔B 55,9 → 69,9/min |
+| alevín A (blanco · amarillo y NEGRO) | **encendido** (+16 · −33, separación 3,5) | equipo equivocado 17,7 → **14,4 %**, centroide 4,48 → **3,19 m**, anchura 4,17 → **3,53 m**, cambios A↔B 91 → **63**; pero un equipo más de 11 7,7 → 15,9 % |
+| benjamín 60 s y 20 min | **apagado** (separación 0,38 y 0,51) | CSV idéntico byte a byte |
+
+⚠️ **El control negativo no era negativo.** El equipo «amarillo» del alevín A viste de amarillo y
+negro, y su torso sale más oscuro que el césped artificial al sol (recortes revisados: positivos =
+blancos, negativos = amarillo y negro, más el árbitro de azul y algún blanco a contraluz). El
+selector acierta al encenderse: en ese partido sí hay contraste de brillo. No mejora todo a la vez
+en ninguno de los dos F11, así que queda `activo: false` en los tres YAML hasta la decisión de Alex.
+
+## 3. Banda del árbitro automática: experimento, no se activa
+
+`src/team_classification/banda_arbitro.py`, `scripts/estimar_banda_arbitro.py` (300 fotogramas).
+
+- **Con los umbrales fijados antes de mirar** (una persona a la vez: p95 ≤ 1; recorre el campo:
+  IQR de x ≥ 20 % del largo), **no sale en ninguno de los dos**. El tono del árbitro sí es el primer
+  candidato de una persona en ambos: alevín B H 48-54 (falla por 19,5 m de IQR contra 20) y
+  benjamín H 42-48 (falla porque a veces hay 2 detecciones de ese tono a la vez).
+- **A posteriori** (p95 ≤ 2, IQR ≥ 15 %): alevín B (44, 61, 66, 155), dentro de la manual
+  (32, 70, 60, 150) y con el 84,5 % de sus píxeles; benjamín (36, 50, 75, 159), que contiene todos
+  los de la manual (38, 48, 112, 173). En las marcas de Alex la automática separa algo peor (AUC
+  0,985 contra 0,992; en la hoja de equipo independiente 0,845 contra 0,922): al ser más estrecha
+  se deja píxeles del árbitro.
+- Encuentra el tono correcto, pero con umbrales elegidos después de mirar dos partidos y una banda
+  peor que la manual. Pide un tercer partido para fijar los umbrales antes de activarla.
