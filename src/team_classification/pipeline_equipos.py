@@ -870,8 +870,8 @@ def etiquetar_por_observacion(
     # se decide para toda su secuencia a la vez: cambia de equipo solo si la evidencia acumulada
     # después del cambio compensa `coste_cambio`. Apagado por defecto (lo de siempre).
     cfg_sec = cfg.get("secuencia") or {}
-    secuencia = bool(cfg_sec.get("activo", False)) and hasattr(
-        clasificador, "margen_ab"
+    secuencia = bool(cfg_sec.get("activo", False)) and (
+        bool(etiquetas_externas) or hasattr(clasificador, "margen_ab")
     )
     coste_cambio = float(cfg_sec.get("coste_cambio", 4.0))
 
@@ -928,6 +928,7 @@ def etiquetar_por_observacion(
                 if (dispara and not requiere) or solo_catalogo
                 else clasificador.predict_color(media, solo_equipos=forzar)
             )
+            margen_ext = None
             if etiquetas_externas and nueva is not None and ponderar:
                 puntos = sum(
                     peso(p) * _voto_ext(etiquetas_externas[p])
@@ -942,6 +943,7 @@ def etiquetar_por_observacion(
                     )
                 if puntos != 0:
                     nueva = "A" if puntos > 0 else "B"
+                    margen_ext = puntos
             elif etiquetas_externas and nueva is not None:
                 votos = [
                     _voto_ext(etiquetas_externas[p])
@@ -949,10 +951,17 @@ def etiquetar_por_observacion(
                     if p in etiquetas_externas
                 ]
                 if votos:
-                    nueva = "A" if sum(votos) >= 0 else "B"
+                    margen_ext = sum(votos) / len(votos)
+                    nueva = "A" if margen_ext >= 0 else "B"
             decididas.append((par, k_trozo, dispara, nueva))
             if secuencia and nueva in ("A", "B"):
-                margenes.append((len(decididas) - 1, clasificador.margen_ab(media)))
+                if margen_ext is not None or hasattr(clasificador, "margen_ab"):
+                    margen = (
+                        margen_ext
+                        if margen_ext is not None
+                        else clasificador.margen_ab(media)
+                    )
+                    margenes.append((len(decididas) - 1, margen))
         if secuencia and margenes:
             margenes_de[id_identidad] = margenes
         por_identidad[id_identidad] = (etiqueta, decididas)
