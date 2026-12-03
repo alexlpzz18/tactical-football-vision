@@ -34,21 +34,33 @@ R = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(R))
 
 from src.report.replay_tactico import (  # noqa: E402
+    MAX_HUECO_INTERP_S,
+    MAX_HUECO_S,
     _filtrar_creible,
     _filtrar_fuera_del_campo,
+    filtrar_huecos_largos,
 )
 
 PASO_S = 0.1  # la pizarra se muestrea a 10 Hz
-MAX_HUECO_S = 3.0  # `max_hueco_s` por defecto de generar_replay
+# El hueco que la pizarra cruza y el de las interpoladas que pinta son los de `replay_tactico` (se
+# importan arriba): la medida tiene que ver lo mismo que el dibujo (docs/autopsia_f11.md, 1a).
 COLA_S = 0.25  # una ficha se ve hasta 0,25 s después de su última muestra
 EQUIPO = {"A": "A", "portero_A": "A", "B": "B", "portero_B": "B"}
 
 
-def lo_que_pinta(csv: Path, largo: float, ancho: float, desde, hasta) -> pd.DataFrame:
+def lo_que_pinta(
+    csv: Path,
+    largo: float,
+    ancho: float,
+    desde,
+    hasta,
+    max_hueco_interp_s=MAX_HUECO_INTERP_S,
+) -> pd.DataFrame:
     """Las filas que la pizarra usa de verdad: sus dos filtros, con sus valores por defecto."""
     df = pd.read_csv(csv)
     df = df[df.etiqueta != "balon"] if "etiqueta" in df else df
     df = _filtrar_fuera_del_campo(df, largo, ancho)
+    df = filtrar_huecos_largos(df, max_hueco_interp_s)
     df = _filtrar_creible(df, 0.6, 2.0)
     if desde is not None:
         df = df[(df.tiempo_s >= desde - 5) & (df.tiempo_s <= hasta + 5)]

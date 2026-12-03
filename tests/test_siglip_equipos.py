@@ -82,3 +82,43 @@ def test_etiquetas_de_otro_cache_paran_en_vez_de_pegarse_a_otra_caja():
     with pytest.raises(ValueError, match="OTRO caché"):
         comprobar_huella(Npz(z), _cache_huella(desplaza_px=3.0), "otro.npz")
     comprobar_huella(Npz(), _cache_huella(), "viejo.npz")  # sin huella: solo avisa
+
+
+def test_voto_ponderado_por_altura_y_contexto_cercano():
+    """Bloque SigLIP ponderado (docs/autopsia_f11.md): 2 recortes grandes «A» pesan más que 3
+    pequeños «B», y el contexto cercano de la identidad decide una ventana lejana."""
+    ts = [0.0, 0.1, 0.2, 0.3, 0.4] + [3.0, 3.1, 3.2]
+    tr = SimpleNamespace(
+        ts=ts, det_idxs=[(k, 0) for k in range(len(ts))], pos=[(0, 0)] * len(ts)
+    )
+    colores = {(k, 0): np.array([1.0]) for k in range(len(ts))}
+    externas = {(k, 0): ("A" if k in (0, 1) else "B") for k in range(len(ts))}
+    alturas = {(k, 0): (30.0 if k in (0, 1) else 12.0) for k in range(len(ts))}
+
+    class Clf(_Clf):
+        _prototipos = None
+
+    def correr(**opc):
+        cfg = {
+            "agregacion": {"por_observacion": {"activo": True, "ventana_s": 1.5, **opc}}
+        }
+        return etiquetar_por_observacion(
+            [[tr]],
+            {1: "A"},
+            colores,
+            Clf(),
+            cfg,
+            etiquetas_externas=externas,
+            alturas=alturas,
+        )
+
+    # sin ponderar, la ventana del principio la decide la mayoría (3 «B» contra 2 «A»)
+    assert correr()[(1, 0)] == "B"
+    # con el peso por altura, los dos recortes grandes (30 px) mandan sobre tres de 12 px
+    assert correr(externas_peso_altura=2.0)[(1, 0)] == "A"
+    # la ventana lejana (3 s: solo «B» pequeños) cambia si el contexto de la identidad pesa
+    lejos = correr(externas_peso_altura=2.0)[(1, 5)]  # frame 5 = t 3,0 s
+    con_ctx = correr(
+        externas_peso_altura=2.0, externas_contexto_s=5.0, externas_lambda_contexto=1.0
+    )[(1, 5)]
+    assert lejos == "B" and con_ctx == "A"

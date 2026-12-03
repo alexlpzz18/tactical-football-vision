@@ -186,6 +186,13 @@ def main() -> None:
         "--inicio-reloj-s", type=float, default=0.0, help="reloj del vídeo en t=0"
     )
     ap.add_argument("--semilla", type=int, default=0)
+    ap.add_argument(
+        "--k1",
+        type=float,
+        default=0.0,
+        help="distorsión de lente de la pata (alevín A: -1.5)",
+    )
+    ap.add_argument("--k2", type=float, default=0.0, help="ídem (alevín A: 0.5)")
     ap.add_argument("--salida", type=Path, required=True)
     a = ap.parse_args()
     rng = np.random.default_rng(a.semilla)
@@ -200,7 +207,21 @@ def main() -> None:
         por_frame.setdefault(frame, []).append((n, franja, t, d))
     items = []
     nombres = ["cerca", "media", "lejos"]
+    lente = None
+    if a.k1 or a.k2:
+        # las cajas del caché están en el fotograma CORREGIDO con la lente (modo full): el
+        # recorte tiene que salir del mismo fotograma, o la caja cae sobre otra cosa
+        from src.tracking_data.processor import (
+            _build_camera_matrix,
+            _corregir_distorsion,
+        )
+
+        lente = np.array([a.k1, a.k2, 0, 0, 0], np.float64)
     for frame, img in leer_frames_ffmpeg(a.video, por_frame):
+        if lente is not None:
+            img = _corregir_distorsion(
+                img, _build_camera_matrix(img.shape[1], img.shape[0]), lente
+            )
         for n, franja, t, d in por_frame[frame]:
             ruta = f"img/{n:04d}.jpg"
             cv2.imwrite(

@@ -73,9 +73,14 @@ def test_perfil_oficial_reproduce_89_identidades(salida_oficial):
     correcto sería 23. Si falla, averigua qué cambió antes de actualizarlo.
     Ver el aviso largo en tests/test_referencia_tracking.py."""
     df, cfg = salida_oficial
-    assert df["id_jugador"].nunique() == 89
     meta = json.loads(Path(cfg["rutas"]["salida_meta"]).read_text())
+    # 89 identidades del tracker; el CSV lleva UNA más desde el 3-dic-2026: el portero por tramo
+    # (docs/autopsia_f11.md, 2a) parte el tramo del portero del lado B que la regla por identidad
+    # no corona («SIN PORTERO en el lado de B… la mejor candidata es la identidad 70») en una
+    # identidad nueva. Comprobado: 1 tramo, 428 filas.
     assert meta["n_identidades"] == 89
+    assert meta["portero_por_tramo"]["tramos"] == 1
+    assert df["id_jugador"].nunique() == 89 + meta["portero_por_tramo"]["tramos"]
     assert meta["perfil_tracking"] == "oficial"
     assert meta["pipeline_version"] == "v2"
     # Claves del formato viejo que el flujo aguas abajo espera

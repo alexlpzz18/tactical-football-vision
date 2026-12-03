@@ -258,11 +258,19 @@ cosido_pureza:
 # cambia qué rachas resultan imposibles. El default se queda en lo
 # calibrado; los dos presets están declarados abajo para elegirlos
 # explícitamente.
+# F11 con RTS (docs/autopsia_f11.md, bloque 1b; adoptado por Alex el 3-dic-2026): suavizador de
+# dos sentidos con el ruido LOCAL medido de los propios datos (src/tracking/suavizado_rts.py,
+# docs/registro_mision.md, entrada 2). Saltos de la pizarra 52 → 7,1/min (alevín B) y 27 → 2,0/min
+# (alevín A) sin tocar el mini-GT ni las identidades; coste aceptado: +0,35 puntos de equipo
+# equivocado en el alevín A. El benjamín usa configs/tracking_benja.yaml y no cambia. `ventana_s` y
+# `escalar_con_resolucion` solo los lee el método `media`.
 suavizado:
   activo: true
   ventana_s: 0.5
-  metodo: media # media | savgol
+  metodo: rts # media | savgol | rts
   escalar_con_resolucion: 1.0
+  rts:
+    aceleracion_ms2: 3.0
 
 # Preset alternativo para el INFORME, que agrega en mapas de calor y
 # métricas colectivas: ahí interesa la cobertura y el temblor individual

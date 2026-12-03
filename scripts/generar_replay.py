@@ -17,7 +17,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.campo_modelo import cargar_modelo  # noqa: E402
-from src.report.replay_tactico import generar_replay  # noqa: E402
+from src.report.replay_tactico import (  # noqa: E402
+    MAX_HUECO_INTERP_S,
+    MAX_HUECO_S,
+    generar_replay,
+)
 
 
 def main() -> None:
@@ -26,7 +30,8 @@ def main() -> None:
     parser.add_argument("--salida", default="outputs/replay.html")
     parser.add_argument("--largo", type=float, default=None)
     parser.add_argument("--ancho", type=float, default=None)
-    parser.add_argument("--max-hueco", type=float, default=3.0)
+    parser.add_argument("--max-hueco", type=float, default=MAX_HUECO_S)
+    parser.add_argument("--max-hueco-interp", type=float, default=MAX_HUECO_INTERP_S)
     parser.add_argument(
         "--campo",
         default=None,
@@ -161,6 +166,7 @@ def main() -> None:
         largo=args.largo,
         ancho=args.ancho,
         max_hueco_s=args.max_hueco,
+        max_hueco_interp_s=args.max_hueco_interp,
         titulo=args.titulo,
         etiqueta_por_identidad=args.etiqueta_por_identidad,
         suavizado_visual_ventana=args.suavizado_visual_ventana,

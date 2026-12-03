@@ -1261,6 +1261,17 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
                 cfg_equipos,
                 ocluidas_obs,
                 etiquetas_externas=etiquetas_siglip,
+                # alto de cada caja: el peso del voto ponderado por cercanía (apagado si el
+                # YAML no lo pide; docs/autopsia_f11.md)
+                alturas=(
+                    {
+                        (e["frame_idx"], j): float(d[5] - d[3])
+                        for e in datos["cache"]
+                        for j, d in enumerate(e["dets"])
+                    }
+                    if etiquetas_siglip
+                    else None
+                ),
             )
             if clasificador is not None
             else {}
@@ -1332,6 +1343,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
         ),
         cfg_fichas=cfg_tracking.get("fichas"),
         cfg_fantasmas=cfg_tracking.get("quitar_fantasmas"),
+        cfg_portero_tramo=(cfg_equipos or {}).get("portero_por_tramo"),
     )
 
 
@@ -1499,6 +1511,7 @@ def exportar_posiciones(
     informe_seleccion: dict | None = None,
     cfg_fichas: dict | None = None,
     cfg_fantasmas: dict | None = None,
+    cfg_portero_tramo: dict | None = None,
 ) -> pd.DataFrame:
     """Escribe el CSV de posiciones y el meta JSON (formato compatible).
 
@@ -1600,6 +1613,20 @@ def exportar_posiciones(
             )
         informe_fichas["fichas_despues"] = int(df.id_jugador.nunique())
 
+    # PORTERO POR TRAMO (src/team_classification/portero_por_tramo.py, docs/autopsia_f11.md 2a):
+    # el portero que viste como el rival y vive dentro de una identidad quimera se parte en una
+    # identidad nueva y se corona. Antes de los fantasmas, que se anclan en los porteros.
+    informe_portero_tramo = None
+    if len(df) and (cfg_portero_tramo or {}).get("activo", False):
+        from src.team_classification.portero_por_tramo import (
+            ParametrosPorteroTramo,
+            aplicar_portero_por_tramo,
+        )
+
+        df, informe_portero_tramo = aplicar_portero_por_tramo(
+            df, largo, ancho, ParametrosPorteroTramo.desde_dict(cfg_portero_tramo)
+        )
+
     # FANTASMAS (src/tracking/fantasmas.py): filas interpoladas pegadas (≤ radio_m) a una detección
     # real del mismo equipo o de un portero. Solo se quitan filas interpoladas. Apagado por defecto.
     n_fantasmas = None
@@ -1634,6 +1661,7 @@ def exportar_posiciones(
         "seleccion_feature": informe_seleccion,
         "fichas": informe_fichas,
         "fantasmas_quitados": n_fantasmas,
+        "portero_por_tramo": informe_portero_tramo,
         "n_identidades": len(identidades),
         "equipos": {
             etiqueta: sum(1 for e in equipos.values() if e == etiqueta)

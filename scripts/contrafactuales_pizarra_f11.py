@@ -107,7 +107,8 @@ def portero_por_frame(df: pd.DataFrame, largo: float, ancho: float, lado_alto: s
 
 def _barrido(pata: str) -> None:
     csv, largo, ancho, n, gt = PATAS[pata]
-    base = lb.lo_que_pinta(R / csv, largo, ancho, None, None)
+    # sin el filtro de interpoladas de la pizarra: el barrido lo aplica en cada variante
+    base = lb.lo_que_pinta(R / csv, largo, ancho, None, None, max_hueco_interp_s=None)
     gt_m = (ae.gt_con_radio(R / gt[0], np.load(R / gt[1]), gt[2], 15, 2.0, gt[4])
             if gt else None)  # fmt: skip
     original = lb.MAX_HUECO_S

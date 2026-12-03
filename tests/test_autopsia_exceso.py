@@ -21,7 +21,10 @@ def _filas(ident, ts, x, etiqueta="A", real=1):
     ]  # fmt: skip
 
 
-def test_fichas_en_ve_lo_mismo_que_la_pizarra_y_separa_los_puentes():
+def test_fichas_en_ve_lo_mismo_que_la_pizarra_y_separa_los_puentes(monkeypatch):
+    # con el puente de 3 s de antes del 3-dic (hoy la pizarra no cruza huecos > 0,25 s): lo que se
+    # prueba es que fichas_en sigue la regla de la pizarra y que distingue los tres tipos
+    monkeypatch.setattr(lb, "MAX_HUECO_S", 3.0)
     # id 1 continuo; id 2 con un HUECO de 2 s (la pizarra lo puentea: < 3 s); id 3 interpolado
     df = pd.DataFrame(
         _filas(1, np.arange(0, 5, 0.1), 10.0)

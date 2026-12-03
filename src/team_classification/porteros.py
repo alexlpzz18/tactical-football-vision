@@ -185,6 +185,95 @@ def deducir_lados(
     return bajo, alto
 
 
+def lados_por_ultimo_defensa(
+    t: np.ndarray,
+    equipo: np.ndarray,
+    x: np.ndarray,
+    y: np.ndarray,
+    largo: float,
+    ancho: float,
+    min_frac: float = 0.55,
+    min_personas: int = 4,
+) -> tuple[str, str] | None:
+    """Qué equipo defiende cada portería, por el SEGUNDO más profundo de cada lado.
+
+    Señal de respaldo de `deducir_lados` (docs/autopsia_f11.md, bloque 2a, 3-dic-2026). La x media
+    de los jugadores de campo NO decide cuando el juego se concentra en una mitad: en la 1.ª parte
+    del alevín B sale 66,0 contra 64,3 m (1,7 %, por debajo del 2 % de confianza) y la regla de
+    porteros caía al valor del config, que acertaba por casualidad y fallaría tras el descanso.
+
+    En cada instante con al menos `min_personas` en el tercio de una portería, el SEGUNDO más
+    profundo (el primero suele ser el portero, cuya etiqueta de color no vale) es casi siempre un
+    defensa de quien defiende esa portería. Medido: alevín B p1 verde 68 % abajo / blanco 60 %
+    arriba; p2 blanco 68 % / verde 83 %; alevín A 76 % / 98 %; benjamín 78 % / 85 %. En los cuatro
+    casos coincide con dónde están los porteros.
+
+    Args:
+        t, equipo ('A'/'B'), x, y: una entrada por posición observada (arrays del mismo largo).
+        min_frac: el voto combinado de los dos lados tiene que pasar de esto para decidir.
+
+    Returns:
+        (equipo que defiende x = 0, equipo que defiende x = largo) o None.
+    """
+    t, equipo = np.asarray(t, float), np.asarray(equipo).astype(str)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    dentro = (
+        (x >= 0) & (x <= largo) & (y >= 0) & (y <= ancho) & np.isin(equipo, ["A", "B"])
+    )
+    t, equipo, x = np.round(t[dentro], 2), equipo[dentro], x[dentro]
+    a_abajo = votos = 0.0
+    for dist in (x, largo - x):  # primero el lado bajo (x = 0), luego el alto
+        cerca = dist <= largo / 3
+        orden = np.lexsort((dist[cerca], t[cerca]))
+        tt, ee = t[cerca][orden], equipo[cerca][orden]
+        inicio = np.r_[0, np.flatnonzero(np.diff(tt) > 0) + 1]
+        n = np.diff(np.r_[inicio, len(tt)])
+        segundos = ee[inicio[n >= min_personas] + 1]
+        if not len(segundos):
+            return None
+        frac_a = float(np.mean(segundos == "A"))
+        # «A defiende abajo» suma con A en el lado bajo y con B en el alto
+        a_abajo += frac_a if votos == 0 else 1.0 - frac_a
+        votos += 1
+    score = a_abajo / 2
+    if score >= min_frac:
+        lados = ("A", "B")
+    elif score <= 1 - min_frac:
+        lados = ("B", "A")
+    else:
+        return None
+    logger.info(
+        "Lados por el último defensa: %s defiende x=0 (voto %.2f para «A abajo»)",
+        lados[0],
+        score,
+    )
+    return lados
+
+
+def deducir_lados_por_ultimo_defensa(
+    equipos: dict[int, str],
+    identidades: list[list[Tracklet]],
+    largo: float,
+    ancho: float,
+) -> tuple[str, str] | None:
+    """`lados_por_ultimo_defensa` sobre las identidades (antes de exportar el CSV)."""
+    t, eq, x, y = [], [], [], []
+    for indice, identidad in enumerate(identidades, start=1):
+        etiqueta = str(equipos.get(indice, ""))
+        if etiqueta not in ("A", "B", "portero_A", "portero_B"):
+            continue
+        for tr in identidad:
+            for ti, pos in zip(tr.ts, tr.pos):
+                t.append(ti)
+                eq.append(etiqueta[-1])
+                x.append(float(pos[0]))
+                y.append(float(pos[1]))
+    if not t:
+        return None
+    return lados_por_ultimo_defensa(np.array(t), np.array(eq), np.array(x), np.array(y),
+                                    largo, ancho)  # fmt: skip
+
+
 def aplicar_regla_porteros(
     equipos: dict[int, str],
     identidades: list[list[Tracklet]],

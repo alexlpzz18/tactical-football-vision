@@ -28,6 +28,7 @@ from src.team_classification.porteros import (
     aplicar_regla_porteros,
     aplicar_regla_portero_ultimo_hombre,
     deducir_lados,
+    deducir_lados_por_ultimo_defensa,
 )
 from src.team_classification.staff import ReglaStaff, aplicar_regla_staff
 from src.tracking.field_tracker import Tracklet
@@ -389,6 +390,13 @@ def clasificar_identidades(
                 regla=provisional,
                 ancho=modelo.ancho,
             )
+            if lados is None:
+                # RESPALDO antes de caer al config (docs/autopsia_f11.md, 2a): cuando el juego
+                # vive en una mitad, la x media no decide y el config acierta solo por suerte
+                # (en una 2.ª parte, con los lados cambiados, fallaría).
+                lados = deducir_lados_por_ultimo_defensa(
+                    equipos, identidades, modelo.largo, modelo.ancho
+                )
             if lados is not None:
                 opciones["equipo_mx_bajo"], opciones["equipo_mx_alto"] = lados
         if cfg_porteros.get("desde_modelo", False):
@@ -676,8 +684,17 @@ def etiquetar_por_observacion(
     cfg_equipos: dict | None = None,
     ocluidas: set[tuple[int, int]] | None = None,
     etiquetas_externas: dict | None = None,
+    alturas: dict | None = None,
 ) -> dict[tuple[int, int], str]:
     """{(id_identidad, frame_idx): etiqueta} decidida por VENTANA de color.
+
+    VOTO PONDERADO POR CERCANÍA (docs/autopsia_f11.md, sección 6; interruptores apagados): con
+    `etiquetas_externas` y `alturas` ({(frame, det): alto de la caja en px}), cada voto pesa
+    alto**`externas_peso_altura` (un recorte de 30 px vale más que uno de 12 contra la valla), y
+    además de la ventana cuentan los votos de la MISMA identidad a ± `externas_contexto_s`,
+    multiplicados por `externas_lambda_contexto`. Medido en el alevín B: en 4 de los 9 oscuros
+    tomados por blancos, la identidad pasa por la mitad cercana y SigLIP acierta allí el 66-99 %.
+    Un contexto finito (no la identidad entera) acota el daño de las quimeras.
 
     `etiquetas_externas` ({(frame, det): 'A'/'B'}, p. ej. las de SigLIP elegidas por partido,
     `siglip_equipos.py`): si se pasan, el A/B de cada ventana es la MAYORÍA de esas etiquetas en la
@@ -733,6 +750,17 @@ def etiquetar_por_observacion(
     forzar = bool(cfg.get("forzar_ab", True))
     excluir_ocluidas = bool(cfg.get("excluir_ocluidas", False)) and bool(ocluidas)
     ampliar_s = float(cfg.get("ampliar_ventana_s", 0.0)) if excluir_ocluidas else 0.0
+    peso_alto = float(cfg.get("externas_peso_altura", 0.0))
+    contexto_s = float(cfg.get("externas_contexto_s", 0.0))
+    lambda_ctx = float(cfg.get("externas_lambda_contexto", 0.0))
+    ponderar = bool(etiquetas_externas) and (
+        peso_alto > 0 or (contexto_s > 0 and lambda_ctx > 0)
+    )
+
+    def peso(p) -> float:
+        if not alturas or peso_alto <= 0:
+            return 1.0
+        return float(max(alturas.get(p, 1.0), 1.0)) ** peso_alto
 
     # ── EL CATÁLOGO ARBITRAL, TAMBIÉN POR OBSERVACIÓN (28-ago-2026) ──
     #
@@ -893,7 +921,21 @@ def etiquetar_por_observacion(
                 if (dispara and not requiere) or solo_catalogo
                 else clasificador.predict_color(media, solo_equipos=forzar)
             )
-            if etiquetas_externas and nueva is not None:
+            if etiquetas_externas and nueva is not None and ponderar:
+                puntos = sum(
+                    peso(p) * (1 if etiquetas_externas[p] == "A" else -1)
+                    for p, _c in cerca
+                    if p in etiquetas_externas
+                )
+                if contexto_s > 0 and lambda_ctx > 0:
+                    puntos += lambda_ctx * sum(
+                        peso(p) * (1 if etiquetas_externas[p] == "A" else -1)
+                        for t2, p in pares
+                        if abs(t2 - t_actual) <= contexto_s and p in etiquetas_externas
+                    )
+                if puntos != 0:
+                    nueva = "A" if puntos > 0 else "B"
+            elif etiquetas_externas and nueva is not None:
                 votos = [
                     etiquetas_externas[p] for p, _c in cerca if p in etiquetas_externas
                 ]

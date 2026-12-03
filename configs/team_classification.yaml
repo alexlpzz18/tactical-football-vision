@@ -340,3 +340,18 @@ arbitro:
   margen_equipo: 0.0
   activo: true
   min_observaciones: 25
+
+# PORTERO POR TRAMO (docs/autopsia_f11.md, bloque 2a; adoptado por Alex el 3-dic-2026): el portero
+# que viste como el rival vive dentro de identidades quimera que la regla por identidad no corona,
+# y cuenta para el rival. Un tramo sostenido (≥ min_s) en que una fila etiquetada como del RIVAL es
+# la más profunda dentro del área de una portería sin portero coronado se parte en una identidad
+# nueva y se corona como portero de quien defiende esa portería (lados deducidos del CSV por el
+# último defensa, por mitad). Hoja de 40 tramos del alevín B: ~38 de 40 eran el portero. Verdes por
+# encima de 11: 29,8 → 24,0 %; cambios A↔B sin subir. min_s 2,0: con 1 s, los tramos de 1,1-1,4 s
+# coronaban a jugadores en balón parado (salvaguarda de Alex).
+portero_por_tramo:
+  activo: true
+  min_s: 2.0
+  hueco_max_s: 0.5
+  max_dist_linea_m: 16.5
+  solo_si_rival: true

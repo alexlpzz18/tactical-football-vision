@@ -163,11 +163,12 @@ def test_filtro_de_credibilidad_del_replay(tmp_path):
     datos = json.loads(html.split("const DATOS = ")[1].split(";\n")[0])
     ids = {d["id"] for d in datos}
     assert ids == {1, 3}  # el efímero (2) no se pinta
-    # De la cola interpolada de id 3 solo sobreviven ~0.6 s (5 puntos)
+    # La cola interpolada de id 3 no se cierra con ninguna detección: es un hueco más largo que
+    # MAX_HUECO_INTERP_S y no se pinta (docs/autopsia_f11.md, 1a). Antes sobrevivían ~0,6 s de cola
+    # por el filtro de edad. El processor no extrapola, así que esa cola solo existe en este CSV.
     ident3 = next(d for d in datos if d["id"] == 3)
-    assert 40 < len(ident3["t"]) <= 46
-    # Y las posiciones interpoladas van con menos opacidad que las reales
-    assert min(ident3["a"]) < 1.0
+    assert len(ident3["t"]) == 40
+    # La opacidad de las interpoladas que sí se pintan: tests/test_pizarra_sin_deteccion.py
 
 
 def test_csv_antiguo_sin_es_real_sigue_funcionando(tmp_path):

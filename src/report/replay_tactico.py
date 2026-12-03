@@ -34,6 +34,24 @@ logger = logging.getLogger(__name__)
 
 COLUMNAS_REQUERIDAS = ["frame", "tiempo_s", "id_jugador", "etiqueta", "x_m", "y_m"]
 
+# LO QUE NO SE VE NO SE PINTA (docs/autopsia_f11.md, bloque 1a, adoptado por Alex el 3-dic-2026).
+# Medido contra el GT, una ficha sin detección acierta un tercio de las veces en los dos formatos, y
+# en el F11 son el 12 % de la pizarra (el triple que en el F7):
+# - MAX_HUECO_S: hueco máximo entre dos muestras de una ficha que la animación cruza interpolando.
+#   Era 3 s: la ficha se pintaba a través de cualquier hueco de hasta 3 s, y así volvían también los
+#   fantasmas que `quitar_fantasmas` había sacado del CSV. 0,25 s = dos muestras a 1/3 de 25 fps.
+# - MAX_HUECO_INTERP_S: las filas INTERPOLADAS del CSV solo se pintan si el hueco que rellenan
+#   (de detección a detección) dura como mucho esto. Es el codo del barrido: el último paso que
+#   quita más fichas malas (4,1) que buenas (1) en el alevín A; pierde el 3,7 % de las buenas allí
+#   y el 0,6 % en el benjamín.
+# Los dos los usa también quien MIDE la pizarra (`scripts/linea_base_mision.py`): si el dibujo y la
+# medida se separan, la medida miente sobre lo que se ve.
+MAX_HUECO_S = 0.25
+MAX_HUECO_INTERP_S = 0.5
+# El balón tiene sus propias reglas de credibilidad (`preparar_para_replay`) y su hueco visual no
+# cambia con lo anterior.
+MAX_HUECO_BALON_S = 3.0
+
 # Colores por etiqueta (relleno, borde)
 COLORES = {
     "A": ("#2563eb", "#1d4ed8"),
@@ -193,6 +211,45 @@ def _filtrar_fuera_del_campo(df, largo, ancho, margen=0.0):
     return df[dentro]
 
 
+def filtrar_huecos_largos(
+    df: pd.DataFrame, max_hueco_interp_s: float | None
+) -> pd.DataFrame:
+    """Quita las filas INTERPOLADAS de los huecos que duran más de `max_hueco_interp_s`.
+
+    El hueco se mide de la detección real anterior a la siguiente de la misma identidad. El balón
+    no pasa por aquí. Sin columna `es_real` (o con `max_hueco_interp_s` None), no toca nada.
+    """
+    if max_hueco_interp_s is None or "es_real" not in df.columns or len(df) == 0:
+        return df
+    es_balon = df["etiqueta"].astype(str).str.startswith("balon")
+    jug = df[~es_balon].sort_values(["id_jugador", "tiempo_s"])
+    real = jug["es_real"].to_numpy() == 1
+    ident = jug["id_jugador"].to_numpy()
+    t = jug["tiempo_s"].to_numpy()
+    mantener = np.ones(len(jug), bool)
+    i = 0
+    while i < len(jug):
+        if real[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(jug) and not real[j + 1] and ident[j + 1] == ident[i]:
+            j += 1
+        t0 = t[i - 1] if i > 0 and ident[i - 1] == ident[i] else t[i]
+        t1 = t[j + 1] if j + 1 < len(jug) and ident[j + 1] == ident[i] else t[j]
+        if t1 - t0 > max_hueco_interp_s:
+            mantener[slice(i, j + 1)] = False
+        i = j + 1
+    quitadas = int((~mantener).sum())
+    if quitadas:
+        logger.info(
+            "Pizarra: %d filas interpoladas de huecos > %.2f s no se pintan",
+            quitadas,
+            max_hueco_interp_s,
+        )
+    return pd.concat([jug[mantener], df[es_balon]])
+
+
 def _filtrar_creible(
     df: pd.DataFrame, max_edad_interp_s: float, min_vida_s: float
 ) -> pd.DataFrame:
@@ -339,7 +396,7 @@ def generar_replay(
     salida_html: str | Path,
     largo: float | None = None,
     ancho: float | None = None,
-    max_hueco_s: float = 3.0,
+    max_hueco_s: float = MAX_HUECO_S,
     modelo: "ModeloCampo | None" = None,
     titulo: str = "Replay táctico",
     radio_m: float = 0.8,
@@ -351,6 +408,8 @@ def generar_replay(
     suavizado_visual_ventana: int = 3,
     recortar_balon_a_campo: bool = False,
     histeresis_visual_s: float = 1.0,
+    max_hueco_interp_s: float = MAX_HUECO_INTERP_S,
+    max_hueco_balon_s: float = MAX_HUECO_BALON_S,
 ) -> Path:
     """Genera el HTML del replay desde el CSV de posiciones.
 
@@ -368,7 +427,10 @@ def generar_replay(
         largo, ancho: dimensiones del campo en metros (ejes de la
             homografía: x = portería a portería).
         max_hueco_s: hueco máximo (s) que la animación interpola; huecos
-            mayores se muestran como desaparición.
+            mayores se muestran como desaparición (ver MAX_HUECO_S).
+        max_hueco_interp_s: las filas interpoladas solo se pintan en huecos
+            de como mucho esto (ver MAX_HUECO_INTERP_S).
+        max_hueco_balon_s: el hueco que la animación cruza para el balón.
         titulo: título de la página.
         max_edad_interp_s: antigüedad máxima de una posición interpolada
             respecto a una detección real de la misma identidad.
@@ -420,6 +482,7 @@ def generar_replay(
     if recortar_balon_a_campo:
         df = _recortar_balon(df, largo, ancho)
     df = _filtrar_fuera_del_campo(df, largo, ancho)
+    df = filtrar_huecos_largos(df, max_hueco_interp_s)
     df = _filtrar_creible(df, max_edad_interp_s, min_vida_s)
 
     # Catálogo de etiquetas para no repetir la cadena en cada muestra: una
@@ -508,6 +571,14 @@ def generar_replay(
                 "x": [round(float(v), 2) for v in grupo["x_m"]],
                 "y": [round(float(v), 2) for v in grupo["y_m"]],
                 "a": alfas,
+                # el balón cruza sus propios huecos (sus reglas son otras)
+                **(
+                    {"h": max_hueco_balon_s}
+                    if str(etiquetas.iloc[0] if len(etiquetas) else "").startswith(
+                        "balon"
+                    )
+                    else {}
+                ),
             }
         )
 
@@ -747,7 +818,7 @@ function posicionEn(ident, i, T) {
   if (p === ts.length - 1)
     return ts[p] >= T - 0.25 ? [ident.x[p], ident.y[p], alfa, p] : null;
   const dt = ts[p + 1] - ts[p];
-  if (dt > MAX_HUECO) return null;                  // hueco: no inventamos posición
+  if (dt > (ident.h !== undefined ? ident.h : MAX_HUECO)) return null;  // hueco: no se inventa
   const a = dt > 0 ? (T - ts[p]) / dt : 0;
   const alfaSig = ident.a ? ident.a[p + 1] : 1;
   return [ident.x[p] + a * (ident.x[p+1] - ident.x[p]),

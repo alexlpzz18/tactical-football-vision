@@ -389,3 +389,111 @@ pista con ≥ 90 % árbitro; filas de árbitro en A/B (proxy por la banda) ≥ 7
   lo que se ve de cerca (la H6 de `registro_mision.md`: 4 de 9) y un prototipo que dependa del
   fondo (el brillo separa a los oscuros delante de la valla de los blancos delante de la misma
   valla).
+
+---
+
+# Implementación (3-dic-2026, noche): 1a, 1b y 2a adoptados; SigLIP ponderado, negativo
+
+Con el OK de Alex. Rama `alevinb-preparacion`, 0 GPU. Banco: `outputs/autopsia_f11/bloque1/`
+(1a + 1b) y `outputs/autopsia_f11/final/` (1a + 1b + 2a).
+
+## 1a. La pizarra no pinta fichas sin detección
+
+- `src/report/replay_tactico.py`: `MAX_HUECO_S` 3 → **0,25 s** (la animación ya no cruza huecos) y
+  `MAX_HUECO_INTERP_S` **0,5 s** (`filtrar_huecos_largos`: las interpoladas solo se pintan si su
+  hueco, de detección a detección, dura ≤ 0,5 s). El balón conserva su hueco visual
+  (`MAX_HUECO_BALON_S` 3 s, campo `h` por ficha en el JS).
+- `scripts/linea_base_mision.py` importa las dos constantes: la medida ve lo que se dibuja (test
+  `tests/test_pizarra_sin_deteccion.py`, que además compara muestra a muestra el HTML con la medida;
+  mutación comprobada: con 6 s fallan 2 tests).
+- `tests/test_replay_tactico.py`: la cola interpolada SIN detección de cierre de su CSV sintético
+  ya no se pinta (el processor no extrapola: esa cola solo existe en el test).
+
+Criterios (escritos antes, todos cumplidos): alevín B más de 11 **25,5 · 29,8 %** (≤ 30);
+alevín A fichas bien **96,3 %** de las de hoy (≥ 96) y no bien −24,5 %; benjamín fichas bien
+**99,4 %** (≥ 99) y más de 7 baja (6,5/22,7 → 0/11,3; 20 min: 4,1/14,0 → 1,5/9,7).
+
+⚠️ **Coste que el criterio no miraba**: las apariciones/desapariciones por minuto suben de 70 a 257
+(alevín B), de 98 a 283 (alevín A) y de 21 a 60 (benjamín). Cada hueco que la pizarra ya no rellena
+es una ficha que se apaga y se enciende. Los apagones duran poco: mediana 1,0 s (alevín B), 1,2 s
+(alevín A) y 1,3 s (benjamín); la mitad, ≤ 1 s. Es el precio de no pintar lo que no se ve (en esos
+huecos la ficha acertaba un tercio de las veces).
+
+## 1b. RTS a = 3 en el F11
+
+`configs/tracking.yaml` (solo F11; el benjamín usa `tracking_benja.yaml`). Criterios cumplidos:
+alevín B saltos **52 → 6,1/min** (≤ 10) y mini-GT 89,9 % (=); alevín A **27 → 1,0/min** (≤ 5) y
+equipo equivocado 17,39 → 17,74 % (+0,35, tope +0,5); identidades/min sin subir (44,9 → 43,7; 70,1).
+
+## 2a. Portero por tramo
+
+`src/team_classification/portero_por_tramo.py`, bloque `portero_por_tramo` en
+`configs/team_classification_alevinb.yaml` y `configs/team_classification.yaml` (F11), aplicado en
+el processor antes de quitar fantasmas.
+
+- **Lados por mitad, automáticos**: cada parte es una pasada y los lados se deducen en ella. Pero la
+  señal de siempre (x media de los jugadores de campo, `deducir_lados`) NO decide en la 1.ª parte
+  del alevín B (66,0 contra 64,3 m: el juego vive en la mitad derecha) y la regla de porteros caía
+  al valor del config («A defiende x alto»), que acertaba por suerte. Nueva señal de respaldo,
+  `porteros.lados_por_ultimo_defensa`: el SEGUNDO más profundo de cada lado (el primero suele ser el
+  portero, cuya etiqueta no vale). Coherente en las cuatro pasadas con la posición de los porteros
+  (alevín B p1 68/60 %, p2 68/83 %, alevín A 76/98 %, benjamín 78/85 %). Se usa en el módulo nuevo
+  y en `pipeline_equipos` antes de caer al config.
+- **Salvaguarda de balón parado (Alex)**: con 1 s, la hoja de 40 tramos dio ~18 porteros de verdad
+  entre los 25 etiquetados como rival, 2-3 atacantes oscuros coronados y 15 de 15 defensas blancos
+  entre los ya etiquetados como blancos (que no cambiaban de equipo, solo de papel). Ajustes: **solo
+  se actúa sobre tramos etiquetados como del RIVAL** (el fallo que se arregla) y **2 s**. Hoja de 40
+  tramos con eso (`hoja_portero_por_tramo_2s_rival.jpg`): **~38 de 40 son el portero** (verde claro o
+  gris dentro de la portería); 1 figura oscura junto al poste y 1 caja diminuta.
+
+| alevín B | sin 2a | con 2a (2 s, solo rival) |
+|---|---|---|
+| tramos coronados | — | 96 (4.387 filas) |
+| más de 11 (blancos · verdes) | 25,5 · 29,8 | 32,7 · 24,0 |
+| cambios A↔B/min | 58,6 | 58,3 |
+| `portero_A` presente | 64,5 % de los frames | 84,7 % |
+| mini-GT | 89,9 % | **88,6 %** (1 de 79) |
+| hoja de 211 fichas a ojo: equipo mal | 12/168 (7,1 %) | 11/168 (6,5 %); 2 de 3 porteros rivales arreglados |
+
+- Los verdes bajan 5,8 puntos y los blancos suben 7,2: su portero vuelve a contar para ellos y
+  destapa el resto de su exceso (los oscuros contados como blancos, sección 6).
+- ⚠️ **El mini-GT pierde 1 jugador** (fila 49, frame 15633: un verde plantado en el área contraria
+  ≥ 2 s, coronado portero de los blancos). Cumple los dos criterios de Alex (≥ 90 % en la hoja y sin
+  subir cambios de color), pero no el «mini-GT ≥ 89,9 %» del plan, por un jugador (dentro del ± 7 de
+  ese instrumento). Queda encendido; la decisión es de Alex.
+- ⚠️ **Herramienta**: `medir_gt_equipos_alevinb.py` busca la fila por (frame, id del tracker), y el
+  2a mueve filas a un id NUEVO. Aquí se comprobó a mano por posición (la fila 49 era un cambio real,
+  no una fila perdida), pero el instrumento cuenta como «sin fila» cualquier fila partida.
+- En el alevín A y el benjamín: 0 tramos (allí el portero ya se corona). `test_processor_v2`: el
+  CSV del tramo v3 de Villaviciosa lleva 1 identidad más (89 → 90), justo el caso que el log ya
+  avisaba («SIN PORTERO en el lado de B… la mejor candidata es la identidad 70»).
+
+## SigLIP ponderado por cercanía (intento 1): NEGATIVO
+
+`etiquetar_por_observacion`: cada voto pesa alto**`externas_peso_altura` y, opcionalmente, cuentan
+los votos de la misma identidad a ± `externas_contexto_s` con peso `externas_lambda_contexto`. El
+processor pasa el alto de cada caja. Interruptores apagados por defecto.
+
+| alevín B | mini-GT | hoja a ojo: equipo mal (fondo) | cambios A↔B/min |
+|---|---|---|---|
+| bloque 1 | 89,9 % | 12/168 (9/38) | 58,6 |
+| peso alto² | 88,6 % | 12/168 (9/38) | 63,1 |
+| alto² + contexto ± 5 s (λ 0,5) | 88,6 % | 15/168 (8/38) | 34,6 |
+| alto² + contexto ± 10 s (λ 1) | 82,3 % | 19/168 (9/38) | 21,0 |
+
+El contexto calma el baile de colores (−41 % / −64 %), pero arrastra la etiqueta equivocada a través
+de las quimeras y el error de equipo SUBE; el peso por altura solo no cambia nada. No se adopta. Un
+segundo intento tendría que agregar solo dentro de tramos de una sola persona. El alevín A no tiene
+embeddings SigLIP (el trabajo `siglip_equipos` nunca corrió su parte `sig_villa`): medirlo ahí
+pide ~1 CU de GPU.
+
+## Hojas para Alex
+
+- **Árbitro**: `outputs/hoja_arbitro_alevinb/index.html`, 95 recortes barajados (50 probables por
+  la banda lima, 30 de frontera, 15 de control; el grupo no se ve). Tecla 4 = árbitro. Revisados 12:
+  los probables son el árbitro, y los de frontera también (la banda los puntúa bajo: es lo que la hoja
+  tiene que enseñar). Script: `scripts/hoja_arbitro_candidatos.py`.
+- **GT de equipo, alevín B p1**: `outputs/hoja_equipos_alevinb/index.html` (300; ya existía).
+- **GT de equipo, alevín A**: `outputs/hoja_equipos_alevina/index.html`, **267** (en 60 s no hay frames
+  para 300 estratificados), con la corrección de lente de la pata (`hoja_equipos_clic.py --k1 --k2`,
+  nuevo: las cajas del caché están en el fotograma corregido). Equipos: blanco y amarillo.
