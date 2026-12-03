@@ -201,3 +201,191 @@ antes). El dataset vive en Drive.
   alevín B son orden de magnitud (± 10 puntos); los del alevín A son medida.
 - El GT del alevín A son 60 s, y en ese partido corre HS, no SigLIP.
 - En el benjamín el GT no anota al árbitro: allí sale como «nadie» o «mal puesta».
+
+---
+
+# Bloque 1 y 2: diagnóstico fino y plan (3-dic-2026, tarde)
+
+Petición de Alex tras la autopsia. 0 GPU, 0 horas suyas, nada de producción tocado: todo son
+contrafactuales sobre los CSV de hoy y variantes del banco con interruptores que ya existen.
+Scripts: `scripts/autopsia_saltos.py` y `scripts/contrafactuales_pizarra_f11.py`. Objetivo
+añadido a los de F11: **saltos de > 3 m en 0,2 s ≤ 5/min** (benjamín 0).
+
+## 1. De dónde salen los saltos
+
+Cada salto de la pizarra se clasifica por lo que hay en las DETECCIONES de su identidad en ± 2,5 s,
+y la misma clasificación se aplica a instantes AL AZAR como control.
+
+| | alevín B: saltos · azar | alevín A: saltos · azar |
+|---|---|---|
+| junto a un hueco de la identidad tras el que reaparece imposiblemente lejos (> 8 m/s) | **39,5 % · 8,0 %** | **40,7 % · 3,7 %** |
+| junto a un hueco con reaparición alcanzable | 36,5 % · 31,1 % | 51,9 % · 40,7 % |
+| sin hueco cerca | 17,5 % · 55,1 % | 3,7 % · 40,7 % |
+| la pizarra puenteando un hueco del CSV | **0 %** | **0 %** |
+| en los tercios medio y lejano | 92 % | 100 % |
+
+- **El puente de 3 s no produce saltos.** Produce exceso (sección 3), no teletransportes.
+- **Los saltos nacen en los huecos de la identidad**, y sobre todo donde reaparece en otro sitio.
+  El suavizado de ~2 s reparte esa reaparición entre las últimas filas reales: el salto aparece
+  entre dos filas cuya detección está quieta (primer ejemplo: la identidad 1 a 12,5 s, fila
+  +3,3 m con su detección +0,4 m). Una clasificación sin control (la velocidad de las
+  detecciones en ± 2,5 s) decía «geometría» al 93 %: en el fondo casi toda identidad pasa de
+  10 m/s por temblor en 5 s. Se descartó.
+- En los dos saltos del alevín A que tienen GT a los dos lados, la ficha cambia de persona.
+
+Variantes del banco sobre el pipeline de HOY (interruptores de noviembre, `docs/registro_mision.md`
+entradas 2-7), configs de la rama:
+
+| | alevín B: saltos · p99 · más de 11 · ids/min · eventos · mini-GT | alevín A: saltos · equipo equivocado · error pos. · IDF1 |
+|---|---|---|
+| hoy | 52,0 · 15,1 · 55,1/51,9 · 44,9 · 70,4 · 89,9 % | 27,1 · 17,39 % · 0,705 · 0,493 |
+| **RTS a = 3** | **7,1 · 10,3 · 53,1/50,2 · 43,7 · 70,3 · 89,9 %** | **2,0 · 17,74 % · 0,697 · 0,489** |
+| RTS + corte de teletransportes | 0,86 · 7,5 · 53,5/44,8 · **56,6 · 97,9** · 87,3 % | 1,0 · 17,80 % · 0,688 · 0,490 |
+| RTS + corte + re-enlace | 1,38 · 7,6 · 61,7/50,6 · 43,5 · 72,6 · **62,0 %** | 2,0 · 17,80 % · 0,688 · 0,502 |
+
+- RTS solo quita el 86 % (alevín B) y el 93 % (alevín A) de los saltos sin tocar el mini-GT ni las
+  identidades. Coste: +0,35 puntos de equipo equivocado en el alevín A (~5 observaciones de 1.518).
+- El corte deja los saltos en ~1/min pero fragmenta (+26 % identidades, +39 % eventos).
+- El re-enlace de noviembre, sobre el pipeline de hoy, ROMPE el equipo del alevín B (mini-GT 62 %):
+  une fichas de equipos distintos. No se usa tal cual.
+
+## 2. El 34 % de «mal puestas» del alevín A
+
+| origen de la fila mal puesta (204, todas las del GT) | % |
+|---|---|
+| su detección TAMBIÉN está lejos de la persona (> su radio) | **54 %** |
+| su detección está bien y es la FILA (suavizada) la que se desplaza | 16 % |
+| ficha sin detección (interpolada o puente) | 24 % |
+| real sin detección en ese frame / detección de otra persona | 5 % |
+
+El 54 % es **geometría**: todas las detecciones de una zona (y 22-45 m, x > 65 m; 580 casadas) se
+desvían de su persona del GT en la MISMA dirección, mediana +0,8-0,9 m en y y +0,3-0,7 m en x,
+contra ~0,1 m en el resto del campo. Las mal puestas son la cola de ese sesgo (mediana 2,8 m). Es
+la lente o la homografía en el lado derecho de la imagen (o la proyección del GT, que se anota sobre
+el fotograma sin corregir): un sesgo tiene dueño. No es asociación.
+
+## 3. Fichas sin detección en la pizarra: barrido
+
+Más de N por equipo (A · B) con lo que pinta la pizarra, y con GT las fichas bien / no bien:
+
+| regla | alevín B | alevín A | alevín A GT: bien · no bien | benjamín 20 min | benjamín GT: bien · no bien |
+|---|---|---|---|---|---|
+| hoy (puente 3 s, interpoladas de huecos ≤ 6 s) | 55,1 · 51,9 | 43,6 · 24,0 | 1.406 · 763 | 3,5 · 16,0 | 712 · 96 |
+| sin puentes | 41,3 · 42,4 | 29,7 · 13,5 | 1.387 · 667 | 1,5 · 12,1 | 709 · 83 |
+| sin puentes, interpoladas ≤ 1,5 s | 36,3 · 38,0 | 20,7 · 10,9 | 1.371 · 631 | 1,5 · 12,1 | 709 · 83 |
+| sin puentes, interpoladas ≤ 1 s | 32,1 · 35,2 | 19,4 · 10,2 | 1.362 · 611 | 1,5 · 11,9 | 709 · 83 |
+| **sin puentes, interpoladas ≤ 0,5 s** | **26,4 · 30,3** | **18,2 · 7,8** | **1.354 · 578** | **1,1 · 10,4** | **708 · 82** |
+| solo reales | 21,8 · 26,3 | 16,9 · 5,7 | 1.333 · 562 | 0,9 · 8,4 | 705 · 72 |
+
+No hay meseta: la curva es monótona. El punto se elige con una regla de intercambio. En el alevín A,
+cada paso quita, por cada ficha bien que se pierde, 2,3 malas (sin puentes → 1,5 s), 2,2 (→ 1 s),
+**4,1 (→ 0,5 s)** y 0,8 (→ solo reales). **0,5 s es el codo**: el último paso que quita más de una
+mala por cada buena. Allí se pierde el 3,7 % de las fichas bien del alevín A y el 0,6 % del
+benjamín.
+
+## 4. Portero con la camiseta del rival
+
+Hoy el portero se corona por IDENTIDAD (`aplicar_regla_portero_ultimo_hombre`: un conjunto de
+fragmentos que pisan el área y son último hombre ≥ 55 % de sus frames, con presencia conjunta
+≥ 50 %). En el alevín B el portero de los blancos (de verde) vive dentro de identidades QUIMERA: la
+885 dura 414 s, tiene 1.829 filas A y 1.600 B y es último hombre solo el 17 % de las veces. No se
+corona y se queda con su color, el del rival. Resultado: `portero_A` existe en el 64 % de los
+frames y `portero_B` en el 99,8 %. En 6.315 frames, el último hombre del área alta es un «verde de
+campo».
+
+Contrafactual por FOTOGRAMA (la fila real más profunda dentro del área y del campo pasa a portero de
+quien defiende ese lado, si el frame no tiene ya portero): 7.519 filas. La hoja de 32 al azar
+(`hoja_portero_por_frame.jpg`) da, en el lado de los blancos, 10 de 20 de verdad el portero; los
+falsos son gente detrás de la red (x > 100: ya fuera de la pizarra) y una figura roja junto al poste.
+En el lado de los verdes, 10 de 12 son su portero, pero **2 son atacantes blancos convertidos en
+portero verde**. Pizarra: verdes 51,9 → 44,4 %, blancos 55,1 → 65,8 % (su portero vuelve a contar
+para ellos y destapa el resto de su exceso), y **los cambios A↔B suben de 87 a 144/min**: reetiquetar
+filas sueltas dentro de una quimera hace parpadear la ficha. En el alevín A y el benjamín cambia 1 y
+0 filas (allí el portero ya se corona).
+
+## 5. El árbitro en F11
+
+- **Por qué no hay regla hoy**: las reglas por identidad (catálogo arbitral, `uno_solo`) necesitan
+  que el árbitro se separe en el histograma HS, cuya máscara anti-césped borra su lima («TERCER
+  GRUPO VACÍO» en el log del alevín B). La pista Viterbi del benjamín vive de la puntuación de
+  chaleco por detección, y en F11 la banda está a `null` («la pista del árbitro es F7»).
+- **BACKLOG 34 decía que hacía falta GPU: no es así.** `scripts/cache_chaleco.py` lee el vídeo con el
+  ffmpeg CLI y corre en el Mac.
+- **Viabilidad medida** en los recortes de las hojas: con la banda «lima» H 28-55, S ≥ 120, V ≥ 150
+  sobre el torso, AUC 0,89 árbitro contra el resto. 7 de los 9 árbitros dan 0,09-0,22, y el máximo
+  de las 202 detecciones que no son árbitro es 0,037. Los 2 que dan 0 están a contraluz o dentro
+  del reflejo. Es la misma separación que en el benjamín (AUC 0,85-0,90), que funciona porque el
+  Viterbi exige continuidad.
+- ⚠️ La banda es por partido (como en el benjamín): no es 100 % automática hasta que la banda se
+  estime sola (el tercer color saturado de la gente que se mueve dentro del campo).
+
+## 6. SigLIP: qué hay en el recorte de los 9 fallos
+
+- El recorte YA es de torso (15-60 % del alto × 20-80 % del ancho), y en esos 9 mide 3-7 × 7-12 px:
+  no se puede apretar más.
+- Píxeles del torso en la banda azul de las vallas: **70 %** en los 9 fallos, 0 % en los oscuros bien
+  etiquetados (también en los del fondo, que tienen césped detrás) y 35-65 % en los blancos (su
+  camiseta es blanca y azul).
+- **Restar el fondo (cámara fija, mediana de 60 frames) no lo arregla**: quita el 67 % de los
+  píxeles, y los que quedan siguen siendo un 77 % azulados (H ≈ 102, V ≈ 109). Con 4-7 px de ancho
+  cada píxel mezcla camiseta y valla. Lo que sí los separa de los blancos delante de la misma valla
+  es el BRILLO (V ≈ 109 contra 170).
+- **Agregar por identidad** con lo que se ve de cerca (y < 40 m) arreglaría 4 de los 9: SigLIP acierta
+  allí el 66-99 %. Los otros 5 son identidades cortas que nunca salen del fondo (3) o mezclan dos
+  personas.
+- ⇒ Una cabeza supervisada entrenada con estos dos partidos aprendería «azul con brillo medio =
+  oscuros», que es justo la valla de Villaviciosa: el riesgo de sobreajuste que señala Alex es real.
+
+## 7. Plan del bloque 1 (criterios escritos ANTES de tocar código)
+
+**1a. La pizarra deja de inventar fichas sin detección.**
+- Qué: en `replay_tactico`, no puentear huecos del CSV (`max_hueco_s` 3 → 0,25) y pintar las filas
+  interpoladas solo si su hueco dura ≤ 0,5 s. Quien mide la pizarra (`linea_base_mision`) lee el
+  mismo parámetro, para que la medida y el dibujo no se separen. El CSV y el informe no cambian.
+  Alternativa de producto que decide Alex: pintarlas atenuadas en vez de no pintarlas.
+- Criterio: alevín B «más de 11» ≤ 30 % en los dos equipos (medido 26,4 · 30,3); alevín A, GT bien
+  ≥ 96 % de hoy y no bien ≥ 20 % menos (medido −3,7 % y −24 %); benjamín, GT bien ≥ 99 % y «más de
+  7» que no suba.
+- Control de herramienta: un test de que la pizarra y la medida usan el mismo umbral, y una hoja de
+  20 instantes del alevín B antes/después con las fichas quitadas marcadas.
+
+**1b. Los saltos: RTS a = 3 en el F11.**
+- Qué: `suavizado.metodo: rts` con `aceleracion_ms2: 3.0` en el tracking de F11 (el benjamín tiene
+  el suyo y no se toca).
+- Criterio: alevín B saltos ≤ 10/min (medido 7,1) y mini-GT ≥ 89,9 %; alevín A saltos ≤ 5/min
+  (medido 2,0) y equipo equivocado ≤ +0,5 puntos (medido +0,35); identidades/min que no suban.
+- No llega al objetivo de ≤ 5/min en el alevín B: lo que queda son reenganches lejanos, que hoy solo
+  quita el corte a costa de fragmentar. Un segundo frente (corte + un re-enlace que no cruce
+  equipos) sería ruta nueva, con su propio criterio.
+- ⚠️ No mejora todo a la vez (+0,35 puntos de equipo equivocado en el alevín A), así que la adopción es
+  de Alex.
+
+## 8. Plan del bloque 2 (estructural, sin etiquetar)
+
+**2a. Portero por TRAMO, no por fila.** Partir la identidad en los tramos SOSTENIDOS (≥ 1 s) en
+que es la fila más profunda dentro del área y del campo, y coronar ese tramo como portero de quien
+defiende el lado. Las tres puertas que el contrafactual enseñó: dentro del campo, continuidad y que
+el tramo no nazca en un ataque (el portero ya estaba ahí antes de que llegue el balón: está quieto
+en el área ≥ 1 s antes de ser el último). Criterio: hoja de 40 tramos coronados al azar con ≥ 90 %
+porteros de verdad; `portero_A` presente ≥ 90 % de los frames del alevín B; cambios A↔B/min que no
+suban; mini-GT ≥ 89,9 %; alevín A y benjamín con GT sin empeorar.
+
+**2b. Árbitro F11 con la pista Viterbi que ya existe.** Medir la banda lima y el modelo de emisión
+con ~60 árbitros y ~200 no árbitros (las hojas de hoy más una hoja nueva; las marcas las puedo hacer
+yo, como hoy, o Alex en 10 minutos); `cache_chaleco.py` del alevín B p1 en el Mac (CPU, ~20 min);
+`arbitro.viterbi` encendido solo en el config del alevín B. Criterio: hoja de 40 instantes de la
+pista con ≥ 90 % árbitro; filas de árbitro en A/B (proxy por la banda) ≥ 70 % menos; mini-GT ≥ 89,9
+%; «más de 11» del equipo verde baja. Segundo paso, si paga: estimar la banda sola en cada partido.
+
+## 9. El etiquetado de equipo (para cuando Alex dé el OK)
+
+- **Volumen**: lo que propuse eran ~1.500 recortes POR PARTE (4.500 en total). Lo corrijo: para la
+  VERDAD de equipo bastan **300 por parte, 900 en total** (~30-45 min con `hoja_equipos_clic.py`),
+  estratificados por profundidad y tiempo. Con 300, un acierto del 90 % se mide con un IC del 95 %
+  de unos ± 3,5 puntos; hoy el mini-GT de 79 da ± 7.
+- **La cabeza supervisada, después y con validación dejando un partido fuera** (entrenar con el
+  alevín B y medir en el alevín A, y al revés; y el benjamín sin empeorar), como pide Alex. Antes,
+  dos arreglos sin etiquetas que el diagnóstico de la sección 6 apunta: agregar por identidad con
+  lo que se ve de cerca (la H6 de `registro_mision.md`: 4 de 9) y un prototipo que dependa del
+  fondo (el brillo separa a los oscuros delante de la valla de los blancos delante de la misma
+  valla).
