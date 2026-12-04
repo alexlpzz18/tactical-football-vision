@@ -203,7 +203,7 @@ filtro_quietas:
   radio_px: 2.0
   fraccion: 0.5
   # Objetos fijos persistentes (p. ej. postes en cámara fija); solo en tramos largos (≥ min_duracion_fijas_s).
-  frac_partido: 0.15
+  frac_partido: 0.10
   radio_fijas_px: 2.5
   min_duracion_fijas_s: 180.0
 
