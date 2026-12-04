@@ -290,6 +290,9 @@ arbitro:
     # negros por encima de 11 11,3 → 10,8 %, 0 robos; coste: apariciones 263 → 310/min y saltos
     # 6,1 → 7,7/min (la ficha del árbitro salta cuando la pista cambia de detección)
     partir_identidad: true
+    # rellena huecos cortos saltados por Viterbi (temblor del pie o 1 frame sin lima):
+    # recupera 13/13 árbitros en la hoja de Alex con 0/265 jugadores robados y 0/79 en mini-GT
+    puente_max_m: 2.5
   # ⚠️ LIMITACIÓN CONOCIDA Y ACEPTADA (26-ago-2026): la exclusividad NO
   # se abstiene. Si en el tramo no hay árbitro, corona igualmente al mejor
   # candidato del tercer grupo. No es una regresión —ese candidato ya

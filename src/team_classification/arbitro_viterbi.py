@@ -53,6 +53,9 @@ class ParametrosArbitroViterbi:
     # (docs/autopsia_f11.md, 2b): sin esto la quimera que lo llevaba dentro alterna en la pizarra
     # entre su equipo y «otro» (cambios de color 59 → 143/min en el alevín B).
     partir_identidad: bool = False
+    # Radio máximo (m) para rellenar huecos cortos (≤ hueco_max_s) saltados por Viterbi con la
+    # detección más cercana a la interpolación lineal entre los dos extremos de la pista (0 = off).
+    puente_max_m: float = 0.0
     control_permutar_semilla: int | None = None  # SOLO control del diagnóstico
 
     @classmethod
@@ -239,6 +242,26 @@ def pista_del_arbitro(
             t, estado = prev[1], ("nv", None)
         else:
             t, estado = prev[0], ("det", prev[1])
+    if params.puente_max_m > 0 and len(pista) >= 2:
+        con = [i for i, f in enumerate(frames) if f in pista]
+        pos_f = {frames[i]: P[i][J[i].index(pista[frames[i]])] for i in con}
+        for a, b in zip(con[:-1], con[1:]):
+            dt = T[b] - T[a]
+            if b == a + 1 or dt <= 0 or dt > params.hueco_max_s + 1e-9:
+                continue
+            pa, pb = pos_f[frames[a]], pos_f[frames[b]]
+            if float(np.hypot(pb[0] - pa[0], pb[1] - pa[1])) > (
+                params.v_max_m_s * dt + params.holgura_m
+            ):
+                continue
+            for m in range(a + 1, b):
+                if not len(P[m]):
+                    continue
+                pm = pa + ((T[m] - T[a]) / dt) * (pb - pa)
+                d = np.hypot(P[m][:, 0] - pm[0], P[m][:, 1] - pm[1])
+                k_min = int(np.argmin(d))
+                if float(d[k_min]) <= params.puente_max_m:
+                    pista[frames[m]] = J[m][k_min]
     logger.info(
         "Árbitro (Viterbi): pista en %d de %d frames (%.0f %%)",
         len(pista),
@@ -274,6 +297,7 @@ def partir_pista(df, filas: set[tuple[int, int]]):
     clave = list(zip(df.id_jugador.astype(int), df.frame.astype(int)))
     es_pista = np.array([k in filas for k in clave]) & (df.es_real.to_numpy() == 1)
     mover = es_pista.copy()
+    quitar = np.zeros(len(df), dtype=bool)
     ident = df.id_jugador.to_numpy()
     real = df.es_real.to_numpy() == 1
     i = 0
@@ -288,12 +312,16 @@ def partir_pista(df, filas: set[tuple[int, int]]):
         despues = j + 1 < len(df) and ident[j + 1] == ident[i] and es_pista[j + 1]
         if antes and despues:
             mover[i : j + 1] = True  # noqa: E203
+        elif antes or despues:
+            quitar[i : j + 1] = True  # noqa: E203
         i = j + 1
     nuevo = int(df.id_jugador.max()) + 1
     df.loc[mover, "id_jugador"] = nuevo
     df.loc[mover, "etiqueta"] = "otro"
     if "equipo" in df.columns:
         df.loc[mover, "equipo"] = 2
+    if quitar.any():
+        df = df.loc[~quitar].reset_index(drop=True)
     return df, int(mover.sum())
 
 
