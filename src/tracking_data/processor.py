@@ -1384,6 +1384,7 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     from src.team_classification.brillo_relativo import (
         alinear,
         detecciones_limpias,
+        detecciones_proximas,
         seleccionar,
         votos_combinados,
     )
@@ -1414,13 +1415,19 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     logger.info("Brillo relativo: %s", informe)
     if not informe["activo"]:
         return etiquetas_siglip, informe
+    factor_solape = float(cfg_br.get("factor_solape", 1.0))
+    contaminadas = None
+    if factor_solape < 1.0:
+        from src.team_classification.oclusion import torsos_tapados
+
+        umbral_t = float(cfg_br.get("umbral_torso", 0.15))
+        dist_m = float(cfg_br.get("dist_solape_m", 1.0))
+        contaminadas = torsos_tapados(datos["cache"], umbral_t) | detecciones_proximas(
+            datos["cache"], dist_m
+        )
     escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
-    return (
-        votos_combinados(
-            vrel, etiqueta_de, alturas, alto_corte, informe["claro"], escala
-        ),
-        informe,
-    )
+    args = (vrel, etiqueta_de, alturas, alto_corte, informe["claro"], escala)
+    return votos_combinados(*args, contaminadas, factor_solape), informe
 
 
 def _etiquetas_siglip(

@@ -146,6 +146,21 @@ def etiquetas_combinadas(
     return salida
 
 
+def detecciones_proximas(cache: list, dist_m: float) -> set:
+    """{(frame, j)}: detección a menos de `dist_m` m de otra en el mismo frame."""
+    out, r2 = set(), float(dist_m) ** 2
+    for e in cache:
+        if r2 <= 0 or len(e["dets"]) < 2:
+            continue
+        p = np.array([d[:2] for d in e["dets"]], dtype=float)
+        d2 = ((p[:, None, :] - p[None, :, :]) ** 2).sum(axis=2)
+        np.fill_diagonal(d2, np.inf)
+        out.update(
+            (e["frame_idx"], int(j)) for j in np.flatnonzero(d2.min(axis=1) < r2)
+        )
+    return out
+
+
 def votos_combinados(
     vrel: dict,
     etiqueta_de: dict,
@@ -153,6 +168,8 @@ def votos_combinados(
     alto_corte: float,
     claro: str,
     escala: float,
+    contaminadas: set | None = None,
+    factor_solape: float = 1.0,
 ) -> dict[tuple, float]:
     """{(frame, j): voto continuo (>0 = 'A', <0 = 'B')} combinando base y brillo relativo.
 
@@ -172,7 +189,10 @@ def votos_combinados(
             h = max(float(alturas.get(k, alto_corte)), 1.0)
             peso = max(0.0, min(1.5, (alto_corte / h) ** 2 - 0.5))
             brillo = float(np.clip(float(v) / esc, -1.0, 1.0)) * signo_claro
-            salida[k] = base + peso * brillo
+            voto = base + peso * brillo
         else:
-            salida[k] = base
+            voto = base
+        salida[k] = voto * (
+            factor_solape if contaminadas and k in contaminadas else 1.0
+        )
     return salida

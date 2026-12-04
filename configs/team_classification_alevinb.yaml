@@ -410,3 +410,5 @@ brillo_relativo:
   activo: true
   min_separacion: 2.0
   min_por_equipo: 50
+  # Cruces / <1 m: atenúa el voto para que la secuencia Viterbi tire de inercia hasta separarse.
+  factor_solape: 0.2
