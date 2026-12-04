@@ -56,6 +56,12 @@ class ParametrosArbitroViterbi:
     # Radio máximo (m) para rellenar huecos cortos (≤ hueco_max_s) saltados por Viterbi con la
     # detección más cercana a la interpolación lineal entre los dos extremos de la pista (0 = off).
     puente_max_m: float = 0.0
+    # Abstención automática por partido: si el árbitro no viste el color de la banda, casi ningún
+    # frame tiene una detección dentro del campo con puntuación ≥ `min_chaleco_presencia` (alevín A:
+    # 11,3 % frente a 92,8 % alevín B p1, 97,2 % p2 y 100 % benjamín). Por debajo de
+    # `min_presencia_chaleco`, la pista se abstiene en vez de alucinar una pista sobre ruido.
+    min_chaleco_presencia: float = 0.05
+    min_presencia_chaleco: float = 0.30
     control_permutar_semilla: int | None = None  # SOLO control del diagnóstico
 
     @classmethod
@@ -129,6 +135,7 @@ def pista_del_arbitro(
         else None
     )
     frames, P, E, J, T = [], [], [], [], []
+    frames_con_chaleco = 0
     for e in sorted(cache, key=lambda x: x["frame_idx"]):
         dets = e["dets"]
         idx = [
@@ -138,6 +145,8 @@ def pista_del_arbitro(
         ]
         pos = np.array([dets[j][:2] for j in idx], float).reshape(-1, 2)
         s = np.array([chaleco.get((e["frame_idx"], j), 0.0) for j in idx], float)
+        if len(s) and float(s.max()) >= params.min_chaleco_presencia:
+            frames_con_chaleco += 1
         em = log_lr(s, modelo) if len(s) else np.zeros(0)
         if rng is not None and len(em) > 1:
             em = em[rng.permutation(len(em))]
@@ -147,6 +156,19 @@ def pista_del_arbitro(
         J.append(idx)
         T.append(float(e["t"]))
     n = len(frames)
+    if (
+        n > 0
+        and params.min_presencia_chaleco > 0
+        and frames_con_chaleco / n < params.min_presencia_chaleco
+    ):
+        logger.info(
+            "Árbitro (Viterbi): sin señal de chaleco (%.1f %% de frames >= %.2f, mínimo %.0f %%): "
+            "se abstiene",
+            100 * frames_con_chaleco / n,
+            params.min_chaleco_presencia,
+            100 * params.min_presencia_chaleco,
+        )
+        return {}
     pasos_vel = max(1, int(params.velocidad_pasos))
     V = [None] * n  # puntuación de cada detección
     vel = [None] * n  # velocidad con la que cada estado predice el siguiente frame
@@ -338,6 +360,8 @@ def aplicar_pista(
     from src.team_classification.pipeline_equipos import color_medio_limpio
 
     salida = dict(etiquetas_por_obs)
+    if not pista:
+        return salida
     n_pista = n_devueltas = 0
     for i, ident in enumerate(identidades, start=1):
         etiqueta = str(equipos.get(i, "otro"))
