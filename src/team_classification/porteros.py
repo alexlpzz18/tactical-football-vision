@@ -432,6 +432,11 @@ class ReglaPorteroUltimoHombre:
     # 'otro'. Las variantes 1, 1,5, 2 y 3 m dan lo mismo (meseta); se coge el
     # centro. 0 = comportamiento anterior (solo frame).
     dup_dist_m: float = 2.0
+    # En la franja pegada al borde del campo (< margen_borde_m), la puerta de duplicados exige
+    # frames temporalmente nuevos (no usa el atajo espacial `dup_dist_m`): evita coronar como
+    # segundo portero a postes o personal sobre la línea de fondo mientras el portero real ya cubre
+    # esos frames (lo que además les impedía pasar a `staff`).
+    margen_borde_m: float = 1.5
 
     @classmethod
     def desde_dict(cls, d: dict | None) -> "ReglaPorteroUltimoHombre":
@@ -644,7 +649,13 @@ def aplicar_regla_portero_ultimo_hombre(
                 continue
             propios = frames_de[f["id"]]
             pos_f = _posiciones_por_frame(identidades[f["id"] - 1])
-            if params.dup_dist_m > 0:
+            mx, my = _mediana(identidades[f["id"] - 1])
+            en_borde = (
+                params.margen_borde_m > 0
+                and min(mx, modelo.largo - mx, my, modelo.ancho - my)
+                < params.margen_borde_m
+            )
+            if params.dup_dist_m > 0 and not en_borde:
                 nuevos = _frames_nuevos(pos_f, union_pos, params.dup_dist_m)
             else:
                 nuevos = len(propios - union)
