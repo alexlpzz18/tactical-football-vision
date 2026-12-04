@@ -202,6 +202,10 @@ filtro_quietas:
   ventana_s: 2.0
   radio_px: 2.0
   fraccion: 0.5
+  # Objetos fijos persistentes (p. ej. postes en cámara fija); solo en tramos largos (≥ min_duracion_fijas_s).
+  frac_partido: 0.20
+  radio_fijas_px: 2.5
+  min_duracion_fijas_s: 180.0
 
 # Cosido de los fragmentos de ByteTrack con criterio de PUREZA. Sin cota
 # de plantilla, a propósito: el número de identidades es un proxy y la

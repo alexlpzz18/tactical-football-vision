@@ -23,14 +23,74 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 
+def detecciones_fijas_partido(
+    cache: list[dict],
+    radio_px: float = 2.5,
+    frac_partido: float = 0.20,
+    min_duracion_s: float = 180.0,
+) -> set[tuple[int, int]]:
+    """{(frame_idx, j)} de objetos fijos persistentes (p. ej. postes en cámara fija)."""
+    if len(cache) < 2 or frac_partido <= 0:
+        return set()
+    ts = [float(e["t"]) for e in cache]
+    if max(ts) - min(ts) < min_duracion_s:
+        return set()
+    min_hits = frac_partido * len(cache)
+    r = int(np.ceil(radio_px))
+    offsets = [
+        (dx, dy)
+        for dx in range(-r, r + 1)
+        for dy in range(-r, r + 1)
+        if dx * dx + dy * dy <= radio_px * radio_px
+    ]
+    pix_frames: dict[tuple[int, int], set[int]] = {}
+    pix_heights: dict[tuple[int, int], list[float]] = {}
+    for e in cache:
+        f = e["frame_idx"]
+        for d in e["dets"]:
+            k = (int(round((d[2] + d[4]) / 2.0)), int(round((d[3] + d[5]) / 2.0)))
+            pix_frames.setdefault(k, set()).add(f)
+            pix_heights.setdefault(k, []).append(float(d[5] - d[3]))
+    fijas_h: dict[tuple[int, int], float] = {}
+    for px, py in pix_frames:
+        vec = [
+            (px + dx, py + dy) for dx, dy in offsets if (px + dx, py + dy) in pix_frames
+        ]
+        if sum(len(pix_frames[k]) for k in vec) < min_hits:
+            continue
+        union: set[int] = set()
+        hs: list[float] = []
+        for k in vec:
+            union |= pix_frames[k]
+            hs.extend(pix_heights[k])
+        if len(union) >= min_hits:
+            fijas_h[(px, py)] = float(np.median(hs))
+    if not fijas_h:
+        return set()
+    fuera = set()
+    for e in cache:
+        f = e["frame_idx"]
+        for j, d in enumerate(e["dets"]):
+            k = (int(round((d[2] + d[4]) / 2.0)), int(round((d[3] + d[5]) / 2.0)))
+            h_med = fijas_h.get(k)
+            if h_med is not None and abs((d[5] - d[3]) - h_med) <= max(
+                4.0, 0.35 * h_med
+            ):
+                fuera.add((f, j))
+    return fuera
+
+
 def detecciones_quietas(
     cache: list[dict],
     conf_max: float = 0.30,
     ventana_s: float = 2.0,
     radio_px: float = 2.0,
     fraccion: float = 0.5,
+    frac_partido: float = 0.0,
+    radio_fijas_px: float = 2.5,
+    min_duracion_fijas_s: float = 180.0,
 ) -> set[tuple[int, int]]:
-    """{(frame_idx, j)} de las detecciones débiles quietas."""
+    """{(frame_idx, j)} de las detecciones débiles quietas (y fijas persistentes)."""
     centros = [
         (
             np.array(
@@ -60,6 +120,10 @@ def detecciones_quietas(
             )
             if hits >= fraccion * len(vecinos):
                 salida.add((e["frame_idx"], j))
+    if frac_partido > 0:
+        salida |= detecciones_fijas_partido(
+            cache, radio_fijas_px, frac_partido, min_duracion_fijas_s
+        )
     return salida
 
 
