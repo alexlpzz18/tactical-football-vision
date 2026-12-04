@@ -243,15 +243,17 @@ def pista_del_arbitro(
         else:
             t, estado = prev[0], ("det", prev[1])
     if params.puente_max_m > 0 and len(pista) >= 2:
-        con = [i for i, f in enumerate(frames) if f in pista]
-        pos_f = {frames[i]: P[i][J[i].index(pista[frames[i]])] for i in con}
-        for a, b in zip(con[:-1], con[1:]):
+        con = [
+            (i, P[i][J[i].index(pista[f])]) for i, f in enumerate(frames) if f in pista
+        ]
+        for (a, pa), (b, pb) in zip(con, con[1:]):
             dt = T[b] - T[a]
-            if b == a + 1 or dt <= 0 or dt > params.hueco_max_s + 1e-9:
-                continue
-            pa, pb = pos_f[frames[a]], pos_f[frames[b]]
-            if float(np.hypot(pb[0] - pa[0], pb[1] - pa[1])) > (
-                params.v_max_m_s * dt + params.holgura_m
+            if (
+                b == a + 1
+                or dt <= 0
+                or dt > params.hueco_max_s + 1e-9
+                or float(np.hypot(*(pb - pa)))
+                > params.v_max_m_s * dt + params.holgura_m
             ):
                 continue
             for m in range(a + 1, b):
@@ -289,8 +291,6 @@ def partir_pista(df, filas: set[tuple[int, int]]):
     de la misma identidad (el hueco es del árbitro, no de quien la quimera lleve antes o después).
     Todas a un id nuevo con etiqueta `otro`.
     """
-    import numpy as np
-
     if not filas or df.empty:
         return df, 0
     df = df.sort_values(["id_jugador", "tiempo_s"]).copy()

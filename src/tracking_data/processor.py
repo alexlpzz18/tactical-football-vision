@@ -1303,6 +1303,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             ParametrosArbitroViterbi,
             aplicar_pista,
             cargar_modelo_emision,
+            filas_de_la_pista,
             pista_del_arbitro,
             reindexar_chaleco,
         )
@@ -1329,8 +1330,6 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             params_vit,
         )
         if params_vit.partir_identidad:
-            from src.team_classification.arbitro_viterbi import filas_de_la_pista
-
             filas_arbitro = filas_de_la_pista(identidades, pista)
 
     trayectorias, equipos = postprocesar(
@@ -1382,18 +1381,18 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     sin solaparse con otra caja); ver src/team_classification/brillo_relativo.py.
     """
     from src.team_classification.brillo_relativo import (
-        alinear,
         detecciones_limpias,
         detecciones_proximas,
         seleccionar,
         votos_combinados,
     )
+    from src.team_classification.siglip_equipos import alinear_por_caja
     from src.tracking.cache_io import cargar_cache
 
     largo, ancho = cfg["campo_m"]["largo"], cfg["campo_m"]["ancho"]
     crudo = cargar_cache(cfg["rutas"]["cache"])["cache"]
     with open(cfg["rutas"]["cache_brillo"], "rb") as fh:
-        vrel = alinear(pickle.load(fh), crudo, datos["cache"])
+        vrel = alinear_por_caja(pickle.load(fh), crudo, datos["cache"])
     alturas = {
         (e["frame_idx"], j): float(d[5] - d[3])
         for e in datos["cache"]
@@ -1420,14 +1419,25 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     if factor_solape < 1.0:
         from src.team_classification.oclusion import torsos_tapados
 
-        umbral_t = float(cfg_br.get("umbral_torso", 0.15))
-        dist_m = float(cfg_br.get("dist_solape_m", 1.0))
-        contaminadas = torsos_tapados(datos["cache"], umbral_t) | detecciones_proximas(
-            datos["cache"], dist_m
+        contaminadas = torsos_tapados(
+            datos["cache"], float(cfg_br.get("umbral_torso", 0.15))
+        ) | detecciones_proximas(
+            datos["cache"], float(cfg_br.get("dist_solape_m", 1.0))
         )
     escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
-    args = (vrel, etiqueta_de, alturas, alto_corte, informe["claro"], escala)
-    return votos_combinados(*args, contaminadas, factor_solape), informe
+    return (
+        votos_combinados(
+            vrel,
+            etiqueta_de,
+            alturas,
+            alto_corte,
+            informe["claro"],
+            escala,
+            contaminadas,
+            factor_solape,
+        ),
+        informe,
+    )
 
 
 def _etiquetas_siglip(

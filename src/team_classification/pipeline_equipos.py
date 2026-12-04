@@ -753,7 +753,11 @@ def etiquetar_por_observacion(
     peso_alto = float(cfg.get("externas_peso_altura", 0.0))
     contexto_s = float(cfg.get("externas_contexto_s", 0.0))
     lambda_ctx = float(cfg.get("externas_lambda_contexto", 0.0))
-    ponderar = bool(etiquetas_externas) and (
+    votos_ext = {
+        k: (1.0 if v == "A" else -1.0 if v == "B" else float(v))
+        for k, v in (etiquetas_externas or {}).items()
+    }
+    ponderar = bool(votos_ext) and (
         peso_alto > 0 or (contexto_s > 0 and lambda_ctx > 0)
     )
 
@@ -761,13 +765,6 @@ def etiquetar_por_observacion(
         if not alturas or peso_alto <= 0:
             return 1.0
         return float(max(alturas.get(p, 1.0), 1.0)) ** peso_alto
-
-    def _voto_ext(val) -> float:
-        if val == "A":
-            return 1.0
-        if val == "B":
-            return -1.0
-        return float(val)
 
     # ── EL CATÁLOGO ARBITRAL, TAMBIÉN POR OBSERVACIÓN (28-ago-2026) ──
     #
@@ -870,8 +867,9 @@ def etiquetar_por_observacion(
     # se decide para toda su secuencia a la vez: cambia de equipo solo si la evidencia acumulada
     # después del cambio compensa `coste_cambio`. Apagado por defecto (lo de siempre).
     cfg_sec = cfg.get("secuencia") or {}
+    tiene_margen_ab = hasattr(clasificador, "margen_ab")
     secuencia = bool(cfg_sec.get("activo", False)) and (
-        bool(etiquetas_externas) or hasattr(clasificador, "margen_ab")
+        bool(votos_ext) or tiene_margen_ab
     )
     coste_cambio = float(cfg_sec.get("coste_cambio", 4.0))
 
@@ -929,39 +927,27 @@ def etiquetar_por_observacion(
                 else clasificador.predict_color(media, solo_equipos=forzar)
             )
             margen_ext = None
-            if etiquetas_externas and nueva is not None and ponderar:
-                puntos = sum(
-                    peso(p) * _voto_ext(etiquetas_externas[p])
-                    for p, _c in cerca
-                    if p in etiquetas_externas
-                )
-                if contexto_s > 0 and lambda_ctx > 0:
-                    puntos += lambda_ctx * sum(
-                        peso(p) * _voto_ext(etiquetas_externas[p])
-                        for t2, p in pares
-                        if abs(t2 - t_actual) <= contexto_s and p in etiquetas_externas
-                    )
-                if puntos != 0:
-                    nueva = "A" if puntos > 0 else "B"
-                    margen_ext = puntos
-            elif etiquetas_externas and nueva is not None:
-                votos = [
-                    _voto_ext(etiquetas_externas[p])
-                    for p, _c in cerca
-                    if p in etiquetas_externas
-                ]
-                if votos:
+            if votos_ext and nueva is not None:
+                votos = [peso(p) * votos_ext[p] for p, _c in cerca if p in votos_ext]
+                if ponderar:
+                    puntos = sum(votos)
+                    if contexto_s > 0 and lambda_ctx > 0:
+                        puntos += lambda_ctx * sum(
+                            peso(p) * votos_ext[p]
+                            for t2, p in pares
+                            if abs(t2 - t_actual) <= contexto_s and p in votos_ext
+                        )
+                    if puntos != 0:
+                        margen_ext, nueva = puntos, ("A" if puntos > 0 else "B")
+                elif votos:
                     margen_ext = sum(votos) / len(votos)
                     nueva = "A" if margen_ext >= 0 else "B"
             decididas.append((par, k_trozo, dispara, nueva))
             if secuencia and nueva in ("A", "B"):
-                if margen_ext is not None or hasattr(clasificador, "margen_ab"):
-                    margen = (
-                        margen_ext
-                        if margen_ext is not None
-                        else clasificador.margen_ab(media)
-                    )
-                    margenes.append((len(decididas) - 1, margen))
+                if margen_ext is not None:
+                    margenes.append((len(decididas) - 1, margen_ext))
+                elif tiene_margen_ab:
+                    margenes.append((len(decididas) - 1, clasificador.margen_ab(media)))
         if secuencia and margenes:
             margenes_de[id_identidad] = margenes
         por_identidad[id_identidad] = (etiqueta, decididas)

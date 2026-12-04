@@ -57,23 +57,6 @@ def v_rel(img: np.ndarray, fondo: np.ndarray, caja) -> float:
     return float(np.median(v[pp]) - np.median(vf[pp]))
 
 
-def alinear(valores_crudos: dict, cache_crudo: list, cache: list) -> dict:
-    """{(frame, j del caché del tracking): valor} desde el caché crudo, por igualdad de caja."""
-    crudo = {e["frame_idx"]: e["dets"] for e in cache_crudo}
-    salida = {}
-    for e in cache:
-        f = e["frame_idx"]
-        cajas = np.array([d[2:6] for d in crudo.get(f, [])], dtype=float).reshape(-1, 4)
-        if not len(cajas):
-            continue
-        for j, det in enumerate(e["dets"]):
-            dif = np.abs(cajas - np.asarray(det[2:6], dtype=float)).sum(axis=1)
-            k = int(np.argmin(dif))
-            if dif[k] < 1e-3 and (f, k) in valores_crudos:
-                salida[(f, j)] = float(valores_crudos[(f, k)])
-    return salida
-
-
 def detecciones_limpias(cache: list, alto_min: float) -> set:
     """{(frame, j)}: caja de alto ≥ alto_min que no se solapa con ninguna otra del frame."""
     limpias = set()
@@ -148,9 +131,11 @@ def etiquetas_combinadas(
 
 def detecciones_proximas(cache: list, dist_m: float) -> set:
     """{(frame, j)}: detección a menos de `dist_m` m de otra en el mismo frame."""
+    if dist_m <= 0:
+        return set()
     out, r2 = set(), float(dist_m) ** 2
     for e in cache:
-        if r2 <= 0 or len(e["dets"]) < 2:
+        if len(e["dets"]) < 2:
             continue
         p = np.array([d[:2] for d in e["dets"]], dtype=float)
         d2 = ((p[:, None, :] - p[None, :, :]) ** 2).sum(axis=2)
@@ -183,15 +168,12 @@ def votos_combinados(
     for k, e in etiqueta_de.items():
         if e not in ("A", "B"):
             continue
-        base = 1.0 if e == "A" else -1.0
+        voto = 1.0 if e == "A" else -1.0
         v = vrel.get(k)
         if v is not None and not np.isnan(v) and alto_corte > 0:
             h = max(float(alturas.get(k, alto_corte)), 1.0)
-            peso = max(0.0, min(1.5, (alto_corte / h) ** 2 - 0.5))
-            brillo = float(np.clip(float(v) / esc, -1.0, 1.0)) * signo_claro
-            voto = base + peso * brillo
-        else:
-            voto = base
+            peso = min(1.5, max(0.0, (alto_corte / h) ** 2 - 0.5))
+            voto += peso * max(-1.0, min(1.0, float(v) / esc)) * signo_claro
         salida[k] = voto * (
             factor_solape if contaminadas and k in contaminadas else 1.0
         )

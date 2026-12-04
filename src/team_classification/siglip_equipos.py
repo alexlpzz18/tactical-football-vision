@@ -64,7 +64,7 @@ def comprobar_huella(z, cache_crudo: list, ruta) -> None:
 
 
 def alinear_por_caja(etiquetas_crudas: dict, cache_crudo: list, cache: list) -> dict:
-    """{(frame, j del caché del tracking): etiqueta}, desde claves del caché crudo, por caja."""
+    """{(frame, j del caché del tracking): valor}, desde claves del caché crudo, por caja."""
     crudo = {e["frame_idx"]: e["dets"] for e in cache_crudo}
     salida = {}
     for e in cache:
@@ -76,7 +76,7 @@ def alinear_por_caja(etiquetas_crudas: dict, cache_crudo: list, cache: list) -> 
             dif = np.abs(cajas - np.asarray(det[2:6], dtype=float)).sum(axis=1)
             k = int(np.argmin(dif))
             if dif[k] < 1e-3 and (f, k) in etiquetas_crudas:
-                salida[(f, j)] = int(etiquetas_crudas[(f, k)])
+                salida[(f, j)] = etiquetas_crudas[(f, k)]
     return salida
 
 
