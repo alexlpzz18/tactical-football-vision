@@ -183,7 +183,9 @@ agregacion:
   # al mismo equipo. ⚠️ En Villaviciosa el recuento correcto de B por fotograma baja (26 -> 12 %).
   por_observacion:
     activo: true
-    ventana_s: 1.5
+    # 5-dic: 1,5 -> 2,0 (alevín A sin SigLIP: cambios A<->B 25,7 -> 24,6/min, color 26,1 -> 24,9,
+    # mini-GT 85,5 % igual, >11 A·B 25,1·13,3; con 1,0 empeora: 27,0/min).
+    ventana_s: 2.0
     secuencia:
       activo: true
       # 4-dic (feedback visual de Alex: cambios de equipo en cruces a < 1 m): 2,0 -> 3,0. Con
