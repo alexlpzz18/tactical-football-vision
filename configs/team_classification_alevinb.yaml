@@ -299,7 +299,9 @@ arbitro:
     partir_identidad: true
     # rellena huecos cortos saltados por Viterbi (temblor del pie o 1 frame sin lima):
     # recupera 13/13 árbitros en la hoja de Alex con 0/265 jugadores robados y 0/79 en mini-GT
-    puente_max_m: 2.5
+    # 5-dic: 2,5 -> 4,0 (alevín A sin SigLIP: >11 A·B 25,0·13,6 -> 24,9·13,5, A<->B 24,6 -> 24,5/min,
+    # mini-GT 85,9 % igual; coste: saltos 4,5 -> 5,1/min). hueco_trozo_s 1 -> 2 no movía nada.
+    puente_max_m: 4.0
   # ⚠️ LIMITACIÓN CONOCIDA Y ACEPTADA (26-ago-2026): la exclusividad NO
   # se abstiene. Si en el tramo no hay árbitro, corona igualmente al mejor
   # candidato del tercer grupo. No es una regresión —ese candidato ya
