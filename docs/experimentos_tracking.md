@@ -1770,7 +1770,9 @@ de asociación. Queda escrito el módulo (en off) y planteado el ataque
 correcto —partir la identidad donde el color cambia de forma sostenida,
 `src/tracking/corte_color.py`, que en el prototipo encuentra 10 de 48
 identidades con cambio real (pureza 0,53 → 0,97 en el mejor caso)— pero
-NO está medido contra el banco todavía.
+NO está medido contra el banco todavía. (Luego se midió negativo en las 4
+configuraciones, `mapa_rutas_cruces.md`, y el módulo, sin ningún uso, se
+borró el 5-dic-2026: está en el historial de git.)
 
 La histéresis post-cruce no aplica a este diseño: no hay reasignación por
 frame que estabilizar, porque cada identidad se clasifica una sola vez.
