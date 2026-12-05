@@ -295,6 +295,105 @@ def pista_del_arbitro(
     return pista
 
 
+def pista_por_tono_hs(
+    cache: list[dict],
+    colores: dict,
+    identidades,
+    equipos: dict[int, str],
+    params: ParametrosArbitroViterbi,
+    dimensiones: tuple[float, float],
+) -> dict[int, int]:
+    """Respaldo Viterbi cuando el chaleco lima se abstiene: descubre un tono vivo único en HS."""
+    from src.team_classification.feature_v2 import parte_camiseta_hs
+
+    if not cache or not colores:
+        return {}
+    largo, ancho = dimensiones
+    excluir = {
+        (int(f), int(j))
+        for i, ident in enumerate(identidades, start=1)
+        if str(equipos.get(i, "")).startswith("portero")
+        for tr in ident
+        for f, j in tr.det_idxs
+    }
+    muestra = cache[:: max(1, len(cache) // 1000)]
+    por_bin: dict[int, list[tuple[int, float]]] = {}
+    for e in muestra:
+        f = e["frame_idx"]
+        for j, d in enumerate(e["dets"]):
+            if (f, j) in excluir or not (0 <= d[0] <= largo and 0 <= d[1] <= ancho):
+                continue
+            feat = colores.get((f, j))
+            if feat is None:
+                continue
+            hs = parte_camiseta_hs(np.asarray(feat, float)).reshape(16, 16)
+            st = float(hs.sum())
+            if st <= 0:
+                continue
+            vivos = hs[:, 5:].sum(axis=1) / st  # S >= 80 en escala 0-255
+            if float(vivos.sum()) >= 0.25:
+                por_bin.setdefault(int(np.argmax(vivos)), []).append((f, float(d[0])))
+    validos = []
+    for b, filas in por_bin.items():
+        _, cuentas = np.unique([f for f, _ in filas], return_counts=True)
+        pres = len(cuentas) / len(muestra)
+        iqr_x = float(np.subtract(*np.percentile([x for _, x in filas], [75, 25])))
+        if (
+            pres >= params.min_presencia_chaleco
+            and float(np.median(cuentas)) <= 1.0
+            and float(np.percentile(cuentas, 95)) <= 2.0
+            and iqr_x >= 0.20 * largo
+        ):
+            validos.append((pres, b))
+    if not validos:
+        return {}
+    pres_star, b_star = max(validos)
+    banda, m = [(b_star - 1) % 16, b_star, (b_star + 1) % 16], params.margen_campo_m
+    scores, arb_s, jug_s = {}, [], []
+    for e in cache:
+        f, f_scores = e["frame_idx"], []
+        for j, d in enumerate(e["dets"]):
+            if (f, j) in excluir or not (
+                -m <= d[0] <= largo + m and -m <= d[1] <= ancho + m
+            ):
+                continue
+            feat = colores.get((f, j))
+            if feat is None:
+                continue
+            hs = parte_camiseta_hs(np.asarray(feat, float)).reshape(16, 16)
+            st = float(hs.sum())
+            s = float(hs[banda, 5:].sum() / st) if st > 0 else 0.0
+            scores[(f, j)] = s
+            f_scores.append(s)
+        if len(f_scores) >= 2:
+            arr = np.asarray(f_scores, float)
+            imax = int(np.argmax(arr))
+            if arr[imax] >= 0.25:
+                arb_s.append(float(arr[imax]))
+                jug_s.extend(np.delete(arr, imax).tolist())
+            else:
+                jug_s.extend(arr.tolist())
+    if not arb_s or not jug_s:
+        return {}
+    mod = estimar_modelo(
+        np.asarray(arb_s),
+        np.asarray(jug_s),
+        [0.0, 0.02, 0.05, 0.10, 0.20, 0.35, 0.50, 1.0001],
+    )
+    logger.info(
+        "Árbitro (Viterbi, tono HS): bin %d (presencia %.1f %%)",
+        b_star,
+        100 * pres_star,
+    )
+    return pista_del_arbitro(
+        cache,
+        scores,
+        (np.asarray(mod["bins"], float), np.asarray(mod["log_lr"], float)),
+        params,
+        dimensiones,
+    )
+
+
 def filas_de_la_pista(identidades, pista: dict[int, int]) -> set[tuple[int, int]]:
     """{(id de identidad, frame)} de las observaciones que son la pista del árbitro."""
     filas = set()

@@ -1305,6 +1305,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             cargar_modelo_emision,
             filas_de_la_pista,
             pista_del_arbitro,
+            pista_por_tono_hs,
             reindexar_chaleco,
         )
 
@@ -1313,13 +1314,18 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
         chaleco = reindexar_chaleco(
             puntuacion_chaleco(cfg, crudo), crudo["cache"], datos["cache"]
         )
+        dims = (cfg["campo_m"]["largo"], cfg["campo_m"]["ancho"])
         pista = pista_del_arbitro(
             datos["cache"],
             chaleco,
             cargar_modelo_emision(params_vit.modelo_emision),
             params_vit,
-            (cfg["campo_m"]["largo"], cfg["campo_m"]["ancho"]),
+            dims,
         )
+        if not pista and colores:
+            pista = pista_por_tono_hs(
+                datos["cache"], colores, identidades, equipos, params_vit, dims
+            )
         etiquetas_por_obs = aplicar_pista(
             identidades,
             equipos,
