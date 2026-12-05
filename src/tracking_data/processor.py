@@ -1409,10 +1409,11 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     etiqueta_de = etiquetas_siglip or {
         k: clasificador.predict_color(v, solo_equipos=True) for k, v in colores.items()
     }
+    limpias = detecciones_limpias(datos["cache"], alto_corte) & set(alturas)
     informe = seleccionar(
         vrel,
         etiqueta_de,
-        detecciones_limpias(datos["cache"], alto_corte) & set(alturas),
+        limpias,
         float(cfg_br.get("min_separacion", 2.0)),
         int(cfg_br.get("min_por_equipo", 50)),
     )
@@ -1420,6 +1421,19 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     logger.info("Brillo relativo: %s", informe)
     if not informe["activo"]:
         return etiquetas_siglip, informe
+    base_votos = etiqueta_de
+    if etiquetas_siglip is None and hasattr(clasificador, "margen_ab"):
+        margenes = {k: float(clasificador.margen_ab(v)) for k, v in colores.items()}
+        muestra = np.array(
+            [margenes[k] for k in limpias if k in margenes] or list(margenes.values()),
+            dtype=float,
+        )
+        esc_a = float(np.median(muestra[muestra > 0])) if (muestra > 0).any() else 1.0
+        esc_b = float(np.median(-muestra[muestra < 0])) if (muestra < 0).any() else 1.0
+        base_votos = {
+            k: float(np.clip(m / (esc_a if m > 0 else esc_b), -1.0, 1.0))
+            for k, m in margenes.items()
+        }
     factor_solape = float(cfg_br.get("factor_solape", 1.0))
     contaminadas = None
     if factor_solape < 1.0:
@@ -1434,7 +1448,7 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     return (
         votos_combinados(
             vrel,
-            etiqueta_de,
+            base_votos,
             alturas,
             alto_corte,
             informe["claro"],

@@ -166,9 +166,12 @@ def votos_combinados(
     esc = max(float(escala), 1.0)
     salida: dict[tuple, float] = {}
     for k, e in etiqueta_de.items():
-        if e not in ("A", "B"):
+        if e in ("A", "B"):
+            voto = 1.0 if e == "A" else -1.0
+        elif isinstance(e, (int, float, np.floating)) and not np.isnan(e):
+            voto = float(e)
+        else:
             continue
-        voto = 1.0 if e == "A" else -1.0
         v = vrel.get(k)
         if v is not None and not np.isnan(v) and alto_corte > 0:
             h = max(float(alturas.get(k, alto_corte)), 1.0)
