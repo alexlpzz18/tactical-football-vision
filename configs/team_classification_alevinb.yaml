@@ -411,4 +411,6 @@ brillo_relativo:
   min_separacion: 2.0
   min_por_equipo: 50
   # Cruces / <1 m: atenúa el voto para que la secuencia Viterbi tire de inercia hasta separarse.
-  factor_solape: 0.2
+  # 5-dic: 0,2 -> 0,1 (alevín A sin SigLIP: cambios A<->B 34,8 -> 34,3/min, color 35,1 -> 34,7,
+  # mini-GT 84,7 % igual, >11 A·B 41,5·26,3 -> 40,9·26,9).
+  factor_solape: 0.1
