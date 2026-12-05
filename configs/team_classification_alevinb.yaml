@@ -168,7 +168,7 @@ entrenamiento:
   seleccion_automatica:
     activo: true
   solo_cercanos: true
-  umbral_my: 34.0
+  umbral_my: 40.0 # alevín A sin SigLIP: mini-GT 85,5 → 85,9 %, >11 19,2 → 19,3 % (iter 42)
   min_features: 300
 
 # Agregación por identidad: si la identidad tiene recortes "cercanos"
