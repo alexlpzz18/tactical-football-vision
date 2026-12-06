@@ -825,10 +825,10 @@ def etiquetar_por_observacion(
     # de una identidad de staff con el pie DENTRO del campo (a ≥ margen_m de las líneas) se
     # etiquetan como las de un jugador, y su ventana solo promedia observaciones de dentro:
     # los recortes del entrenador no votan por el lateral. Fuera, sigue siendo staff.
+    modelo_campo, _eje = _profundidad_configurada(cfg_equipos)
     cfg_staff_dentro = cfg.get("staff_dentro_del_campo") or {}
     staff_dentro = bool(cfg_staff_dentro.get("activo", False))
     if staff_dentro:
-        modelo_campo, _eje = _profundidad_configurada(cfg_equipos)
         margen_dentro = float(cfg_staff_dentro.get("margen_m", 1.0))
 
         def _dentro(pos) -> bool:
@@ -861,6 +861,13 @@ def etiquetar_por_observacion(
                     trozo.append(o)
             return salida
 
+    # Portero quimera fuera de su zona defensiva: una identidad de portero que salta a un jugador
+    # de campo y sale más allá de `portero_max_dist_frac` del largo del campo desde su portería se
+    # clasifica por color/brillo en esas observaciones (sin mezclar los recortes del portero).
+    max_dist_portero = (
+        float(cfg.get("portero_max_dist_frac", 0.35)) * modelo_campo.largo
+    )
+
     # ── DECIDIR LA SECUENCIA ENTERA (flag `por_observacion.secuencia`) ──
     # docs/registro_mision.md, H2. Votar cada ventana por separado hace bailar la etiqueta donde
     # el recorte es ruido (F11: 122 cambios A↔B por minuto). Con el flag, el A/B de una identidad
@@ -879,14 +886,36 @@ def etiquetar_por_observacion(
     for id_identidad, identidad in enumerate(identidades, start=1):
         etiqueta = str(equipos.get(id_identidad, "otro"))
         es_staff_dentro = staff_dentro and etiqueta == "staff"
-        if etiqueta not in ("A", "B") and not es_staff_dentro:
+        es_portero_lejos = (
+            etiqueta in ("portero_A", "portero_B") and max_dist_portero > 0
+        )
+        if etiqueta not in ("A", "B") and not es_staff_dentro and not es_portero_lejos:
             continue  # portero, staff y 'otro' los decide la posición
+        defiende_bajo = False
+        if es_portero_lejos:
+            xs_id = [float(pos[0]) for tr in identidad for pos in tr.pos]
+            if not xs_id:
+                continue
+            defiende_bajo = float(np.median(xs_id)) < modelo_campo.largo / 2.0
+
+        def _incluir_obs(pos) -> bool:
+            if es_staff_dentro:
+                return _dentro(pos)
+            if es_portero_lejos:
+                dist_p = (
+                    float(pos[0])
+                    if defiende_bajo
+                    else modelo_campo.largo - float(pos[0])
+                )
+                return dist_p > max_dist_portero
+            return True
+
         obs = sorted(
             (
                 (t, tuple(par), k, pos)
                 for k, tracklet in enumerate(identidad)
                 for t, par, pos in zip(tracklet.ts, tracklet.det_idxs, tracklet.pos)
-                if not es_staff_dentro or _dentro(pos)
+                if _incluir_obs(pos)
             ),
             key=lambda o: o[0],
         )
