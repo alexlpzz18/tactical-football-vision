@@ -155,6 +155,7 @@ def votos_combinados(
     escala: float,
     contaminadas: set | None = None,
     factor_solape: float = 1.0,
+    centro: float = 0.0,
 ) -> dict[tuple, float]:
     """{(frame, j): voto continuo (>0 = 'A', <0 = 'B')} combinando base y brillo relativo.
 
@@ -176,7 +177,7 @@ def votos_combinados(
         if v is not None and not np.isnan(v) and alto_corte > 0:
             h = max(float(alturas.get(k, alto_corte)), 1.0)
             peso = min(2.0, (alto_corte / h) ** 2)
-            voto += peso * max(-1.0, min(1.0, float(v) / esc)) * signo_claro
+            voto += peso * max(-1.0, min(1.0, (float(v) - centro) / esc)) * signo_claro
         salida[k] = voto * (
             factor_solape if contaminadas and k in contaminadas else 1.0
         )

@@ -1480,6 +1480,7 @@ def _etiquetas_brillo(
             cache_cajas, float(cfg_br.get("umbral_torso", 0.15))
         ) | detecciones_proximas(cache_cajas, float(cfg_br.get("dist_solape_m", 1.0)))
     escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
+    centro = 0.25 * (informe["mediana_A"] + informe["mediana_B"])
     return (
         votos_combinados(
             vrel,
@@ -1490,6 +1491,7 @@ def _etiquetas_brillo(
             escala,
             contaminadas,
             factor_solape,
+            centro=centro,
         ),
         informe,
     )
