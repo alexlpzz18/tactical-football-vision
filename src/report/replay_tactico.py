@@ -267,8 +267,13 @@ def _quitar_duplicados_colocados(
     min_frac: float = 0.5,
     min_comunes: int = 5,
     dist_interp_m: float = 2.5,
+    tope_equipo: int = 11,
 ) -> tuple[pd.DataFrame, int]:
-    """Quita fichas duplicadas del mismo equipo co-locadas (identidades cortas y filas pegadas)."""
+    """Quita fichas duplicadas del mismo equipo co-locadas (identidades cortas y filas pegadas).
+
+    Además, ningún equipo pinta más de `tope_equipo` fichas en un frame (reglamento F11): sobran
+    las de menos prioridad (interpoladas y de identidades cortas primero).
+    """
     eq = df["etiqueta"].map(_EQUIPO_PIZARRA)
     jug = df[eq.notna()].assign(_eq=eq[eq.notna()])
     reales = jug[jug["es_real"] == 1]
@@ -302,7 +307,11 @@ def _quitar_duplicados_colocados(
         xy = g[["x_m", "y_m"]].to_numpy(float)
         dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
         gk = g["etiqueta"].astype(str).str.startswith("portero").to_numpy(int)
-        if not np.triu(dist <= max(dist_m, dist_interp_m), k=1).any() and gk.sum() <= 1:
+        if (
+            not np.triu(dist <= max(dist_m, dist_interp_m), k=1).any()
+            and gk.sum() <= 1
+            and len(g) <= tope_equipo
+        ):
             continue
         ids = g["id_jugador"].to_numpy(int)
         re = g["es_real"].to_numpy(int)
@@ -315,7 +324,7 @@ def _quitar_duplicados_colocados(
         mantenidas: list[int] = []
         tiene_gk = False
         for k in orden:
-            if gk[k] and tiene_gk:
+            if (gk[k] and tiene_gk) or len(mantenidas) >= tope_equipo:
                 a_quitar.append(idx[k])
                 continue
             if any(
