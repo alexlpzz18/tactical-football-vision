@@ -291,7 +291,7 @@ arbitro:
   # ⚠️ La banda es POR PARTIDO: antes de producción tiene que estimarse sola (docs/autopsia_f11.md).
   viterbi:
     activo: true
-    variante: anade
+    variante: sustituye
     modelo_emision: configs/arbitro_viterbi_alevinb.json
     # la pista sale a SU identidad (como el portero por tramo): cambios de color 142,9 → 58,3/min,
     # negros por encima de 11 11,3 → 10,8 %, 0 robos; coste: apariciones 263 → 310/min y saltos
