@@ -1212,6 +1212,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
     # Etiqueta por OBSERVACIÓN, si el config de este partido la pide. Se
     # calcula ANTES del post-proceso porque necesita los recortes, y el
     # post-proceso ya trabaja con trayectorias interpoladas.
+    cache_suavizado = _suavizar_cajas_por_identidad(identidades, datos["cache"])
     ocluidas_obs = None
     cfg_por_obs = (cfg_equipos or {}).get("agregacion", {}).get("por_observacion", {})
     if cfg_por_obs.get("excluir_ocluidas", False):
@@ -1229,7 +1230,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             ocluidas_obs = dilatar_por_identidad(
                 identidades,
                 torsos_tapados(
-                    datos["cache"],
+                    cache_suavizado,
                     umbral=float(cfg_por_obs.get("torso_umbral", 0.15)),
                     torso_alto=tuple(params_cc.get("torso_alto", (0.12, 0.45))),
                     torso_ancho=tuple(params_cc.get("torso_ancho", (0.15, 0.85))),
@@ -1238,7 +1239,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             )
         else:
             ocluidas_obs = detecciones_ocluidas(
-                datos["cache"], iou_max=float(cfg_por_obs.get("ocluidas_iou", 0.10))
+                cache_suavizado, iou_max=float(cfg_por_obs.get("ocluidas_iou", 0.10))
             )
     # SigLIP ELEGIDO POR PARTIDO (docs/plan_siglip_por_partido.md), interruptor `siglip.activo`
     # del YAML de equipos, apagado por defecto: si la consistencia física prefiere SigLIP, el voto
@@ -1261,7 +1262,13 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
         and (cfg.get("rutas") or {}).get("cache_brillo")
     ):
         etiquetas_siglip, informe_brillo = _etiquetas_brillo(
-            cfg, cfg_br, datos, colores_equipos, clasificador, etiquetas_siglip
+            cfg,
+            cfg_br,
+            datos,
+            colores_equipos,
+            clasificador,
+            etiquetas_siglip,
+            cache_suavizado,
         )
     if tope_activo:
         etiquetas_por_obs = etiquetas_tope  # vacío con `unidad: identidad`
@@ -1280,7 +1287,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
                 alturas=(
                     {
                         (e["frame_idx"], j): float(d[5] - d[3])
-                        for e in datos["cache"]
+                        for e in cache_suavizado
                         for j, d in enumerate(e["dets"])
                     }
                     if etiquetas_siglip
@@ -1379,7 +1386,37 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
     )
 
 
-def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_siglip):
+def _suavizar_cajas_por_identidad(
+    identidades, cache: list[dict], alpha: float = 0.45
+) -> list[dict]:
+    """Suavizado EMA temporal sobre (cx, cy, w, h) por track_id sin eliminar filas."""
+    por_clave = {(e["frame_idx"], j): d for e in cache for j, d in enumerate(e["dets"])}
+    suave = {}
+    for ident in identidades:
+        ema = None
+        obs = sorted(
+            (fr, j) for tr in ident for fr, j in tr.det_idxs if (fr, j) in por_clave
+        )
+        for fr, j in obs:
+            x1, y1, x2, y2 = por_clave[(fr, j)][2:6]
+            box = np.array([0.5 * (x1 + x2), 0.5 * (y1 + y2), x2 - x1, y2 - y1], float)
+            ema = box if ema is None else alpha * box + (1.0 - alpha) * ema
+            cx, cy, hw, hh = ema[0], ema[1], 0.5 * ema[2], 0.5 * ema[3]
+            suave[(fr, j)] = (cx - hw, cy - hh, cx + hw, cy + hh)
+    out = []
+    for e in cache:
+        fr = e["frame_idx"]
+        dets = [
+            (d[0], d[1], *suave[(fr, j)], d[6]) if (fr, j) in suave else d
+            for j, d in enumerate(e["dets"])
+        ]
+        out.append({**e, "dets": dets})
+    return out
+
+
+def _etiquetas_brillo(
+    cfg, cfg_br, datos, colores, clasificador, etiquetas_siglip, cache_cajas=None
+):
     """(etiquetas externas, informe): las de siempre o, si el selector se enciende, combinadas.
 
     La etiqueta «de siempre» de cada detección es la de SigLIP si el partido la usa y, si no, la del
@@ -1399,9 +1436,10 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     crudo = cargar_cache(cfg["rutas"]["cache"])["cache"]
     with open(cfg["rutas"]["cache_brillo"], "rb") as fh:
         vrel = alinear_por_caja(pickle.load(fh), crudo, datos["cache"])
+    cajas_br = cache_cajas or datos["cache"]
     alturas = {
         (e["frame_idx"], j): float(d[5] - d[3])
-        for e in datos["cache"]
+        for e in cajas_br
         for j, d in enumerate(e["dets"])
         if 0 <= d[0] <= largo and 0 <= d[1] <= ancho
     }
@@ -1409,7 +1447,7 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
     etiqueta_de = etiquetas_siglip or {
         k: clasificador.predict_color(v, solo_equipos=True) for k, v in colores.items()
     }
-    limpias = detecciones_limpias(datos["cache"], alto_corte) & set(alturas)
+    limpias = detecciones_limpias(cajas_br, alto_corte) & set(alturas)
     informe = seleccionar(
         vrel,
         etiqueta_de,
@@ -1440,10 +1478,8 @@ def _etiquetas_brillo(cfg, cfg_br, datos, colores, clasificador, etiquetas_sigli
         from src.team_classification.oclusion import torsos_tapados
 
         contaminadas = torsos_tapados(
-            datos["cache"], float(cfg_br.get("umbral_torso", 0.15))
-        ) | detecciones_proximas(
-            datos["cache"], float(cfg_br.get("dist_solape_m", 1.0))
-        )
+            cajas_br, float(cfg_br.get("umbral_torso", 0.15))
+        ) | detecciones_proximas(cajas_br, float(cfg_br.get("dist_solape_m", 1.0)))
     escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
     return (
         votos_combinados(
