@@ -250,6 +250,41 @@ def filtrar_huecos_largos(
     return pd.concat([jug[mantener], df[es_balon]])
 
 
+_EQUIPO_PIZARRA = {"A": "A", "portero_A": "A", "B": "B", "portero_B": "B"}
+
+
+def _quitar_duplicados_colocados(
+    df: pd.DataFrame, dist_m: float = 1.2, min_frac: float = 0.5, min_comunes: int = 5
+) -> tuple[pd.DataFrame, int]:
+    """Quita fichas cortas del mismo equipo que viven pegadas encima de otra más larga."""
+    reales = df[df["es_real"] == 1]
+    eq = reales["etiqueta"].map(_EQUIPO_PIZARRA)
+    reales = reales[eq.notna()].assign(_eq=eq[eq.notna()])
+    if reales.empty:
+        return df, 0
+    n_obs = reales.groupby("id_jugador").size().to_dict()
+    cubiertas: dict[int, set[int]] = {}
+    for (frame, _eq), g in reales.groupby(["frame", "_eq"], sort=False):
+        if len(g) < 2:
+            continue
+        xy = g[["x_m", "y_m"]].to_numpy(float)
+        ids = g["id_jugador"].to_numpy(int)
+        dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
+        ii, jj = np.where(np.triu(dist <= dist_m, k=1))
+        for a, b in zip(ii, jj):
+            ia, ib = int(ids[a]), int(ids[b])
+            corta = ia if (n_obs[ia], ia) < (n_obs[ib], ib) else ib
+            cubiertas.setdefault(corta, set()).add(int(frame))
+    duplicadas = {
+        i
+        for i, fs in cubiertas.items()
+        if len(fs) >= min_comunes and len(fs) / n_obs[i] >= min_frac
+    }
+    if not duplicadas:
+        return df, 0
+    return df[~df["id_jugador"].isin(duplicadas)], len(duplicadas)
+
+
 def _filtrar_creible(
     df: pd.DataFrame, max_edad_interp_s: float, min_vida_s: float
 ) -> pd.DataFrame:
@@ -301,7 +336,10 @@ def _filtrar_creible(
             "max_edad_interp_s / min_vida_s."
         )
     filtrado = pd.concat(conservar)
-    jugadores = filtrado[~filtrado["etiqueta"].astype(str).str.startswith("balon")]
+    es_bal = filtrado["etiqueta"].astype(str).str.startswith("balon")
+    jugadores, n_dup = _quitar_duplicados_colocados(filtrado[~es_bal])
+    if n_dup:
+        filtrado = pd.concat([jugadores, filtrado[es_bal]])
     logger.info(
         "Filtro de credibilidad (jugadores): %d → %d posiciones, %d → %d "
         "identidades (interpolado ≤ %.1f s de un real, vida ≥ %.1f s). "
