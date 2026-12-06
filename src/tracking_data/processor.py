@@ -1305,12 +1305,12 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
     # `activo`, lo decide el FORMATO del partido (src/campo_modelo.py::DEFECTOS_POR_FORMATO):
     # encendido en F7, apagado en F11. Una clave `activo` explícita manda.
     cfg_vit = ((cfg_equipos or {}).get("arbitro") or {}).get("viterbi") or {}
+    pista_arbitro, partir_arbitro = None, False
     if clasificador is not None and viterbi_activo(cfg_equipos):
         from src.team_classification.arbitro_viterbi import (
             ParametrosArbitroViterbi,
             aplicar_pista,
             cargar_modelo_emision,
-            filas_de_la_pista,
             pista_del_arbitro,
             pista_por_tono_hs,
             reindexar_chaleco,
@@ -1342,8 +1342,22 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
             clasificador,
             params_vit,
         )
-        if params_vit.partir_identidad:
-            filas_arbitro = filas_de_la_pista(identidades, pista)
+        pista_arbitro, partir_arbitro = pista, params_vit.partir_identidad
+
+    if ((cfg_por_obs or {}).get("secuencia") or {}).get(
+        "partir_identidad", False
+    ) and etiquetas_por_obs:
+        from src.team_classification.pipeline_equipos import (
+            partir_identidades_por_equipo,
+        )
+
+        identidades, equipos, etiquetas_por_obs = partir_identidades_por_equipo(
+            identidades, equipos, etiquetas_por_obs
+        )
+    if partir_arbitro and pista_arbitro:
+        from src.team_classification.arbitro_viterbi import filas_de_la_pista
+
+        filas_arbitro = filas_de_la_pista(identidades, pista_arbitro)
 
     trayectorias, equipos = postprocesar(
         identidades,

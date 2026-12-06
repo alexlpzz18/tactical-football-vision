@@ -1064,3 +1064,55 @@ def etiquetar_por_observacion(
             ),
         )
     return salida
+
+
+def partir_identidades_por_equipo(
+    identidades: list,
+    equipos: dict[int, str],
+    etiquetas_por_obs: dict[tuple[int, int], str],
+) -> tuple[list, dict[int, str], dict[tuple[int, int], str]]:
+    """Parte identidades quimera donde cambia la etiqueta resuelta (ignorando 'otro')."""
+    from src.tracking.field_tracker import Tracklet
+
+    nuevas_ids, nuevos_eq, nuevas_obs = [], {}, {}
+    for i, ident in enumerate(identidades, start=1):
+        etq_base = equipos.get(i, "otro")
+        obs = sorted(
+            (
+                (int(f), float(t), pos, int(j))
+                for tr in ident
+                for t, pos, (f, j) in zip(tr.ts, tr.pos, tr.det_idxs)
+            ),
+            key=lambda o: o[0],
+        )
+        trozos, actual, ultimo = [], [], None
+        for item in obs:
+            et = etiquetas_por_obs.get((i, item[0])) or etq_base
+            if et != "otro":
+                if ultimo is not None and et != ultimo:
+                    trozos.append((ultimo, actual))
+                    actual = []
+                ultimo = et
+            actual.append(item)
+        if actual:
+            trozos.append((ultimo or etq_base, actual))
+        if len(trozos) <= 1:
+            nid = len(nuevas_ids) + 1
+            nuevas_ids.append(ident)
+            nuevos_eq[nid] = etq_base
+            for item in obs:
+                if (i, item[0]) in etiquetas_por_obs:
+                    nuevas_obs[(nid, item[0])] = etiquetas_por_obs[(i, item[0])]
+            continue
+        for etq_t, items in trozos:
+            nid = len(nuevas_ids) + 1
+            f0, t0, p0, j0 = items[0]
+            tr = Tracklet(nid, t0, p0, j0, f0)
+            for f, t, p, j in items[1:]:
+                tr.anadir(t, p, j, f)
+            nuevas_ids.append([tr])
+            nuevos_eq[nid] = etq_t
+            for f, _t, _p, _j in items:
+                if (i, f) in etiquetas_por_obs:
+                    nuevas_obs[(nid, f)] = etiquetas_por_obs[(i, f)]
+    return nuevas_ids, nuevos_eq, nuevas_obs
