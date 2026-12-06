@@ -226,6 +226,7 @@ def filtrar_huecos_largos(
     real = jug["es_real"].to_numpy() == 1
     ident = jug["id_jugador"].to_numpy()
     t = jug["tiempo_s"].to_numpy()
+    et = jug["etiqueta"].to_numpy()
     mantener = np.ones(len(jug), bool)
     i = 0
     while i < len(jug):
@@ -237,7 +238,14 @@ def filtrar_huecos_largos(
             j += 1
         t0 = t[i - 1] if i > 0 and ident[i - 1] == ident[i] else t[i]
         t1 = t[j + 1] if j + 1 < len(jug) and ident[j + 1] == ident[i] else t[j]
-        if t1 - t0 > max_hueco_interp_s:
+        cambia_etq = (
+            i > 0
+            and j + 1 < len(jug)
+            and ident[i - 1] == ident[i]
+            and ident[j + 1] == ident[i]
+            and et[i - 1] != et[j + 1]
+        )
+        if t1 - t0 > max_hueco_interp_s or cambia_etq:
             mantener[slice(i, j + 1)] = False
         i = j + 1
     quitadas = int((~mantener).sum())
@@ -254,7 +262,11 @@ _EQUIPO_PIZARRA = {"A": "A", "portero_A": "A", "B": "B", "portero_B": "B"}
 
 
 def _quitar_duplicados_colocados(
-    df: pd.DataFrame, dist_m: float = 1.5, min_frac: float = 0.5, min_comunes: int = 5
+    df: pd.DataFrame,
+    dist_m: float = 1.8,
+    min_frac: float = 0.5,
+    min_comunes: int = 5,
+    dist_interp_m: float = 2.5,
 ) -> tuple[pd.DataFrame, int]:
     """Quita fichas duplicadas del mismo equipo co-locadas (identidades cortas y filas pegadas)."""
     eq = df["etiqueta"].map(_EQUIPO_PIZARRA)
@@ -289,11 +301,11 @@ def _quitar_duplicados_colocados(
             continue
         xy = g[["x_m", "y_m"]].to_numpy(float)
         dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
-        if not np.triu(dist <= dist_m, k=1).any():
+        gk = g["etiqueta"].astype(str).str.startswith("portero").to_numpy(int)
+        if not np.triu(dist <= max(dist_m, dist_interp_m), k=1).any() and gk.sum() <= 1:
             continue
         ids = g["id_jugador"].to_numpy(int)
         re = g["es_real"].to_numpy(int)
-        gk = g["etiqueta"].astype(str).str.startswith("portero").to_numpy(int)
         idx = g.index.to_numpy()
         orden = sorted(
             range(len(ids)),
@@ -301,11 +313,20 @@ def _quitar_duplicados_colocados(
             reverse=True,
         )
         mantenidas: list[int] = []
+        tiene_gk = False
         for k in orden:
-            if any(dist[k, m] <= dist_m for m in mantenidas):
+            if gk[k] and tiene_gk:
+                a_quitar.append(idx[k])
+                continue
+            if any(
+                dist[k, m] <= (dist_m if re[k] and re[m] else dist_interp_m)
+                for m in mantenidas
+            ):
                 a_quitar.append(idx[k])
             else:
                 mantenidas.append(k)
+                if gk[k]:
+                    tiene_gk = True
     if a_quitar:
         df = df.drop(index=a_quitar)
     return df, len(duplicadas) + len(a_quitar)
@@ -342,11 +363,20 @@ def _filtrar_creible(
     es_balon = df["etiqueta"].astype(str).str.startswith("balon")
     balon, df = df[es_balon], df[~es_balon]
 
+    min_obs = 0
+    if min_vida_s > 0:
+        re = df[df["es_real"] == 1].sort_values(["id_jugador", "tiempo_s"])
+        dts = np.diff(re["tiempo_s"].to_numpy())
+        mismo = re["id_jugador"].to_numpy()[1:] == re["id_jugador"].to_numpy()[:-1]
+        pos_dt = dts[mismo & (dts > 0)]
+        dt_muestra = float(np.median(pos_dt)) if len(pos_dt) else 0.12
+        min_obs = max(2, int(round(0.75 * min_vida_s / max(dt_muestra, 0.04))))
+
     conservar = [balon] if len(balon) else []
     for _id_jugador, grupo in df.groupby("id_jugador"):
         grupo = grupo.sort_values("tiempo_s")
         tiempos_reales = grupo.loc[grupo["es_real"] == 1, "tiempo_s"].to_numpy()
-        if len(tiempos_reales) == 0:
+        if len(tiempos_reales) == 0 or (min_obs and len(tiempos_reales) < min_obs):
             continue
         if tiempos_reales[-1] - tiempos_reales[0] < min_vida_s:
             continue
