@@ -254,12 +254,12 @@ _EQUIPO_PIZARRA = {"A": "A", "portero_A": "A", "B": "B", "portero_B": "B"}
 
 
 def _quitar_duplicados_colocados(
-    df: pd.DataFrame, dist_m: float = 1.2, min_frac: float = 0.5, min_comunes: int = 5
+    df: pd.DataFrame, dist_m: float = 1.5, min_frac: float = 0.5, min_comunes: int = 5
 ) -> tuple[pd.DataFrame, int]:
-    """Quita fichas cortas del mismo equipo que viven pegadas encima de otra más larga."""
-    reales = df[df["es_real"] == 1]
-    eq = reales["etiqueta"].map(_EQUIPO_PIZARRA)
-    reales = reales[eq.notna()].assign(_eq=eq[eq.notna()])
+    """Quita fichas duplicadas del mismo equipo co-locadas (identidades cortas y filas pegadas)."""
+    eq = df["etiqueta"].map(_EQUIPO_PIZARRA)
+    jug = df[eq.notna()].assign(_eq=eq[eq.notna()])
+    reales = jug[jug["es_real"] == 1]
     if reales.empty:
         return df, 0
     n_obs = reales.groupby("id_jugador").size().to_dict()
@@ -280,9 +280,35 @@ def _quitar_duplicados_colocados(
         for i, fs in cubiertas.items()
         if len(fs) >= min_comunes and len(fs) / n_obs[i] >= min_frac
     }
-    if not duplicadas:
-        return df, 0
-    return df[~df["id_jugador"].isin(duplicadas)], len(duplicadas)
+    if duplicadas:
+        df = df[~df["id_jugador"].isin(duplicadas)]
+        jug = jug[~jug["id_jugador"].isin(duplicadas)]
+    a_quitar: list = []
+    for (_frame, _eq), g in jug.groupby(["frame", "_eq"], sort=False):
+        if len(g) < 2:
+            continue
+        xy = g[["x_m", "y_m"]].to_numpy(float)
+        dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
+        if not np.triu(dist <= dist_m, k=1).any():
+            continue
+        ids = g["id_jugador"].to_numpy(int)
+        re = g["es_real"].to_numpy(int)
+        gk = g["etiqueta"].astype(str).str.startswith("portero").to_numpy(int)
+        idx = g.index.to_numpy()
+        orden = sorted(
+            range(len(ids)),
+            key=lambda k: (gk[k], re[k], n_obs.get(ids[k], 0), ids[k]),
+            reverse=True,
+        )
+        mantenidas: list[int] = []
+        for k in orden:
+            if any(dist[k, m] <= dist_m for m in mantenidas):
+                a_quitar.append(idx[k])
+            else:
+                mantenidas.append(k)
+    if a_quitar:
+        df = df.drop(index=a_quitar)
+    return df, len(duplicadas) + len(a_quitar)
 
 
 def _filtrar_creible(
@@ -335,7 +361,7 @@ def _filtrar_creible(
             "Tras el filtro de credibilidad no queda ninguna ficha: revisa "
             "max_edad_interp_s / min_vida_s."
         )
-    filtrado = pd.concat(conservar)
+    filtrado = pd.concat(conservar, ignore_index=True)
     es_bal = filtrado["etiqueta"].astype(str).str.startswith("balon")
     jugadores, n_dup = _quitar_duplicados_colocados(filtrado[~es_bal])
     if n_dup:
