@@ -1415,7 +1415,7 @@ def _suavizar_cajas_por_identidad(
 
 
 def _etiquetas_brillo(
-    cfg, cfg_br, datos, colores, clasificador, etiquetas_siglip, cache_cajas=None
+    cfg, cfg_br, datos, colores, clasificador, etiquetas_siglip, cache_cajas
 ):
     """(etiquetas externas, informe): las de siempre o, si el selector se enciende, combinadas.
 
@@ -1436,10 +1436,9 @@ def _etiquetas_brillo(
     crudo = cargar_cache(cfg["rutas"]["cache"])["cache"]
     with open(cfg["rutas"]["cache_brillo"], "rb") as fh:
         vrel = alinear_por_caja(pickle.load(fh), crudo, datos["cache"])
-    cajas_br = cache_cajas or datos["cache"]
     alturas = {
         (e["frame_idx"], j): float(d[5] - d[3])
-        for e in cajas_br
+        for e in cache_cajas
         for j, d in enumerate(e["dets"])
         if 0 <= d[0] <= largo and 0 <= d[1] <= ancho
     }
@@ -1447,7 +1446,7 @@ def _etiquetas_brillo(
     etiqueta_de = etiquetas_siglip or {
         k: clasificador.predict_color(v, solo_equipos=True) for k, v in colores.items()
     }
-    limpias = detecciones_limpias(cajas_br, alto_corte) & set(alturas)
+    limpias = detecciones_limpias(cache_cajas, alto_corte) & set(alturas)
     informe = seleccionar(
         vrel,
         etiqueta_de,
@@ -1478,8 +1477,8 @@ def _etiquetas_brillo(
         from src.team_classification.oclusion import torsos_tapados
 
         contaminadas = torsos_tapados(
-            cajas_br, float(cfg_br.get("umbral_torso", 0.15))
-        ) | detecciones_proximas(cajas_br, float(cfg_br.get("dist_solape_m", 1.0)))
+            cache_cajas, float(cfg_br.get("umbral_torso", 0.15))
+        ) | detecciones_proximas(cache_cajas, float(cfg_br.get("dist_solape_m", 1.0)))
     escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
     return (
         votos_combinados(

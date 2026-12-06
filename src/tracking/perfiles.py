@@ -260,7 +260,8 @@ def _perfil_bytetrack(
         cruces=cruces,
     )
     cfg_rescate = cfg_tracking.get("rescate_huerfanas") or {}
-    if cfg_rescate.get("activo", False):
+    rescate_activo = bool(cfg_rescate.get("activo", False))
+    if rescate_activo:
         identidades = _rescatar_cadenas_huerfanas(
             identidades, cache, fps, sample, cfg_rescate
         )
@@ -277,7 +278,7 @@ def _perfil_bytetrack(
         jitter_px=_jitter(cfg_tracking, uso="cosido"),
         dt=dt,
     )
-    if cfg_rescate.get("activo", False):
+    if rescate_activo:
         identidades = _rellenar_huecos_huerfanas(identidades, cache, cfg_rescate)
     return identidades
 
@@ -314,12 +315,12 @@ def _rescatar_cadenas_huerfanas(
         for j, d in enumerate(dets):
             if (fr, j) in asignadas or d[6] < conf_min:
                 continue
-            if len(asig_pos) > 0:
-                if (
-                    np.min(np.linalg.norm(asig_pos - np.array([d[0], d[1]]), axis=1))
-                    <= dist_ex
-                ):
-                    continue
+            if (
+                len(asig_pos) > 0
+                and np.min(np.linalg.norm(asig_pos - np.array([d[0], d[1]]), axis=1))
+                <= dist_ex
+            ):
+                continue
             odets.append(d)
             omap.append(j)
         orphan_cache.append({"frame_idx": fr, "t": e["t"], "dets": odets})
@@ -330,10 +331,9 @@ def _rescatar_cadenas_huerfanas(
         return identidades
 
     next_id = max((tr.id for ident in identidades for tr in ident), default=0) + 1
-    for tr in rescatados:
+    for tr_id, tr in enumerate(rescatados, start=next_id):
         tr.det_idxs = [(fr, mapa_idx[fr][oj]) for fr, oj in tr.det_idxs]
-        tr.id = next_id
-        next_id += 1
+        tr.id = tr_id
     logger.info("Rescate huérfanas: %d cadenas añadidas", len(rescatados))
     return list(identidades) + [[tr] for tr in rescatados]
 
@@ -353,16 +353,17 @@ def _rellenar_huecos_huerfanas(
     asignadas = {par for ident in identidades for tr in ident for par in tr.det_idxs}
     frames_ord = [e["frame_idx"] for e in cache]
     t_por_frame = {e["frame_idx"]: e["t"] for e in cache}
-    huerfanas: dict[int, list[tuple[int, np.ndarray]]] = {}
-    for e in cache:
-        fr = e["frame_idx"]
-        lista = [
-            (j, np.array([d[0], d[1]], dtype=float))
-            for j, d in enumerate(e["dets"])
-            if (fr, j) not in asignadas and d[6] >= conf_min
-        ]
-        if lista:
-            huerfanas[fr] = lista
+    huerfanas = {
+        e["frame_idx"]: lista
+        for e in cache
+        if (
+            lista := [
+                (j, np.array([d[0], d[1]], dtype=float))
+                for j, d in enumerate(e["dets"])
+                if (e["frame_idx"], j) not in asignadas and d[6] >= conf_min
+            ]
+        )
+    }
 
     cand_por_frame: dict[int, list[tuple[float, int, int, np.ndarray]]] = {}
     for idx, ident in enumerate(identidades):
@@ -421,30 +422,10 @@ def _rellenar_huecos_huerfanas(
 
 
 def _detecciones_en_cruce(cache: list[dict], iou_min: float = 0.1) -> set:
-    """Claves (frame, det_idx) cuya caja se solapa con otra del mismo frame.
+    """Claves (frame, det_idx) cuya caja se solapa con otra del mismo frame."""
+    from src.team_classification.oclusion import detecciones_ocluidas
 
-    Es donde la geometría deja de distinguir a dos cuerpos, y por tanto
-    donde el emparejamiento por IoU se juega a cara o cruz.
-    """
-
-    def iou(a, b):
-        x1, y1 = max(a[0], b[0]), max(a[1], b[1])
-        x2, y2 = min(a[2], b[2]), min(a[3], b[3])
-        inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-        if inter <= 0:
-            return 0.0
-        ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-        return inter / ua if ua > 0 else 0.0
-
-    en_cruce = set()
-    for e in cache:
-        cajas = [d[2:6] for d in e["dets"]]
-        for i, ci in enumerate(cajas):
-            for j, cj in enumerate(cajas):
-                if i != j and iou(ci, cj) > iou_min:
-                    en_cruce.add((e["frame_idx"], i))
-                    break
-    return en_cruce
+    return detecciones_ocluidas(cache, iou_max=iou_min)
 
 
 def _jitter(cfg_tracking: dict, uso: str = "corte") -> float:

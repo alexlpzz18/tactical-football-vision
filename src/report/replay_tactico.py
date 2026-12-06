@@ -236,16 +236,13 @@ def filtrar_huecos_largos(
         j = i
         while j + 1 < len(jug) and not real[j + 1] and ident[j + 1] == ident[i]:
             j += 1
-        t0 = t[i - 1] if i > 0 and ident[i - 1] == ident[i] else t[i]
-        t1 = t[j + 1] if j + 1 < len(jug) and ident[j + 1] == ident[i] else t[j]
-        cambia_etq = (
-            i > 0
-            and j + 1 < len(jug)
-            and ident[i - 1] == ident[i]
-            and ident[j + 1] == ident[i]
-            and et[i - 1] != et[j + 1]
-        )
-        if t1 - t0 > max_hueco_interp_s or cambia_etq:
+        mismo_ant = i > 0 and ident[i - 1] == ident[i]
+        mismo_sig = j + 1 < len(jug) and ident[j + 1] == ident[i]
+        t0 = t[i - 1] if mismo_ant else t[i]
+        t1 = t[j + 1] if mismo_sig else t[j]
+        if t1 - t0 > max_hueco_interp_s or (
+            mismo_ant and mismo_sig and et[i - 1] != et[j + 1]
+        ):
             mantener[slice(i, j + 1)] = False
         i = j + 1
     quitadas = int((~mantener).sum())
@@ -258,19 +255,19 @@ def filtrar_huecos_largos(
     return pd.concat([jug[mantener], df[es_balon]])
 
 
-_EQUIPO_PIZARRA = {"A": "A", "portero_A": "A", "B": "B", "portero_B": "B"}
 _EQUIPO_NUM = {"A": 0, "portero_A": 0, "B": 1, "portero_B": 1}
 
 
 def _limitar_tope_continuo(
-    df: pd.DataFrame, n_obs: dict[int, int], tope: int, step: float = 0.05
-) -> tuple[pd.DataFrame, int]:
+    df: pd.DataFrame, n_obs: dict[int, int], tope: int = 11
+) -> pd.DataFrame:
     """Limita a `tope` fichas visibles por equipo en continuo (puentes MAX_HUECO_S y colas)."""
     df = df.sort_values(["id_jugador", "tiempo_s"])
     eq_s = df["etiqueta"].map(_EQUIPO_NUM)
     jug = df[eq_s.notna()]
-    if tope <= 0 or jug.empty:
-        return df, 0
+    if jug.empty:
+        return df
+    step = 0.05
     t_min = float(jug["tiempo_s"].min())
     t_fin = float(jug["tiempo_s"].max()) + MAX_HUECO_S + 0.1
     n_grid = int(np.ceil((t_fin - t_min) / step)) + 2
@@ -328,26 +325,17 @@ def _limitar_tope_continuo(
             kept[bad] = False
         if not kept.all():
             drop.extend(idxs[~kept].tolist())
-    return (df.drop(index=drop), len(drop)) if drop else (df, 0)
+    return df.drop(index=drop) if drop else df
 
 
-def _quitar_duplicados_colocados(
-    df: pd.DataFrame,
-    dist_m: float = 1.8,
-    min_frac: float = 0.5,
-    min_comunes: int = 5,
-    dist_interp_m: float = 2.5,
-    tope_equipo: int = 11,
-) -> tuple[pd.DataFrame, int]:
-    """Quita fichas duplicadas del mismo equipo co-locadas (identidades cortas y filas pegadas).
-
-    Además, ningún equipo pinta más de `tope_equipo` fichas simultáneas (reglamento F11).
-    """
-    eq = df["etiqueta"].map(_EQUIPO_PIZARRA)
+def _quitar_duplicados_colocados(df: pd.DataFrame) -> pd.DataFrame:
+    """Quita fichas duplicadas del mismo equipo co-locadas y limita a 11 simultáneas (F11)."""
+    dist_m, dist_interp_m = 1.8, 2.5
+    eq = df["etiqueta"].map(_EQUIPO_NUM)
     jug = df[eq.notna()].assign(_eq=eq[eq.notna()])
     reales = jug[jug["es_real"] == 1]
     if reales.empty:
-        return df, 0
+        return df
     n_obs = reales.groupby("id_jugador").size().to_dict()
     cubiertas: dict[int, set[int]] = {}
     for (frame, _eq), g in reales.groupby(["frame", "_eq"], sort=False):
@@ -356,15 +344,12 @@ def _quitar_duplicados_colocados(
         xy = g[["x_m", "y_m"]].to_numpy(float)
         ids = g["id_jugador"].to_numpy(int)
         dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
-        ii, jj = np.where(np.triu(dist <= dist_m, k=1))
-        for a, b in zip(ii, jj):
+        for a, b in zip(*np.where(np.triu(dist <= dist_m, k=1))):
             ia, ib = int(ids[a]), int(ids[b])
             corta = ia if (n_obs[ia], ia) < (n_obs[ib], ib) else ib
             cubiertas.setdefault(corta, set()).add(int(frame))
     duplicadas = {
-        i
-        for i, fs in cubiertas.items()
-        if len(fs) >= min_comunes and len(fs) / n_obs[i] >= min_frac
+        i for i, fs in cubiertas.items() if len(fs) >= 5 and len(fs) / n_obs[i] >= 0.5
     }
     if duplicadas:
         df = df[~df["id_jugador"].isin(duplicadas)]
@@ -389,22 +374,17 @@ def _quitar_duplicados_colocados(
         mantenidas: list[int] = []
         tiene_gk = False
         for k in orden:
-            if gk[k] and tiene_gk:
-                a_quitar.append(idx[k])
-                continue
-            if any(
+            if (gk[k] and tiene_gk) or any(
                 dist[k, m] <= (dist_m if re[k] and re[m] else dist_interp_m)
                 for m in mantenidas
             ):
                 a_quitar.append(idx[k])
             else:
                 mantenidas.append(k)
-                if gk[k]:
-                    tiene_gk = True
+                tiene_gk |= bool(gk[k])
     if a_quitar:
         df = df.drop(index=a_quitar)
-    df, n_tope = _limitar_tope_continuo(df, n_obs, tope_equipo)
-    return df, len(duplicadas) + len(a_quitar) + n_tope
+    return _limitar_tope_continuo(df, n_obs, 11)
 
 
 def _filtrar_creible(
@@ -447,7 +427,7 @@ def _filtrar_creible(
         dt_muestra = float(np.median(pos_dt)) if len(pos_dt) else 0.12
         min_obs = max(2, int(round(0.75 * min_vida_s / max(dt_muestra, 0.04))))
 
-    conservar = [balon] if len(balon) else []
+    conservar = []
     for _id_jugador, grupo in df.groupby("id_jugador"):
         grupo = grupo.sort_values("tiempo_s")
         tiempos_reales = grupo.loc[grupo["es_real"] == 1, "tiempo_s"].to_numpy()
@@ -461,16 +441,19 @@ def _filtrar_creible(
         )
         conservar.append(grupo[(grupo["es_real"] == 1) | (edades <= max_edad_interp_s)])
 
-    if not conservar:
+    if not conservar and not len(balon):
         raise ValueError(
             "Tras el filtro de credibilidad no queda ninguna ficha: revisa "
             "max_edad_interp_s / min_vida_s."
         )
-    filtrado = pd.concat(conservar, ignore_index=True)
-    es_bal = filtrado["etiqueta"].astype(str).str.startswith("balon")
-    jugadores, n_dup = _quitar_duplicados_colocados(filtrado[~es_bal])
-    if n_dup:
-        filtrado = pd.concat([jugadores, filtrado[es_bal]])
+    jugadores = (
+        _quitar_duplicados_colocados(pd.concat(conservar, ignore_index=True))
+        if conservar
+        else df.iloc[:0]
+    )
+    filtrado = (
+        pd.concat([jugadores, balon], ignore_index=True) if len(balon) else jugadores
+    )
     logger.info(
         "Filtro de credibilidad (jugadores): %d → %d posiciones, %d → %d "
         "identidades (interpolado ≤ %.1f s de un real, vida ≥ %.1f s). "

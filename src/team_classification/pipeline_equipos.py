@@ -891,31 +891,23 @@ def etiquetar_por_observacion(
         )
         if etiqueta not in ("A", "B") and not es_staff_dentro and not es_portero_lejos:
             continue  # portero, staff y 'otro' los decide la posición
-        defiende_bajo = False
+        bajo = False
         if es_portero_lejos:
             xs_id = [float(pos[0]) for tr in identidad for pos in tr.pos]
             if not xs_id:
                 continue
-            defiende_bajo = float(np.median(xs_id)) < modelo_campo.largo / 2.0
-
-        def _incluir_obs(pos) -> bool:
-            if es_staff_dentro:
-                return _dentro(pos)
-            if es_portero_lejos:
-                dist_p = (
-                    float(pos[0])
-                    if defiende_bajo
-                    else modelo_campo.largo - float(pos[0])
-                )
-                return dist_p > max_dist_portero
-            return True
-
+            bajo = float(np.median(xs_id)) < modelo_campo.largo / 2.0
         obs = sorted(
             (
                 (t, tuple(par), k, pos)
                 for k, tracklet in enumerate(identidad)
                 for t, par, pos in zip(tracklet.ts, tracklet.det_idxs, tracklet.pos)
-                if _incluir_obs(pos)
+                if (not es_staff_dentro or _dentro(pos))
+                and (
+                    not es_portero_lejos
+                    or (float(pos[0]) if bajo else modelo_campo.largo - float(pos[0]))
+                    > max_dist_portero
+                )
             ),
             key=lambda o: o[0],
         )
