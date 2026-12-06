@@ -259,6 +259,76 @@ def filtrar_huecos_largos(
 
 
 _EQUIPO_PIZARRA = {"A": "A", "portero_A": "A", "B": "B", "portero_B": "B"}
+_EQUIPO_NUM = {"A": 0, "portero_A": 0, "B": 1, "portero_B": 1}
+
+
+def _limitar_tope_continuo(
+    df: pd.DataFrame, n_obs: dict[int, int], tope: int, step: float = 0.05
+) -> tuple[pd.DataFrame, int]:
+    """Limita a `tope` fichas visibles por equipo en continuo (puentes MAX_HUECO_S y colas)."""
+    df = df.sort_values(["id_jugador", "tiempo_s"])
+    eq_s = df["etiqueta"].map(_EQUIPO_NUM)
+    jug = df[eq_s.notna()]
+    if tope <= 0 or jug.empty:
+        return df, 0
+    t_min = float(jug["tiempo_s"].min())
+    t_fin = float(jug["tiempo_s"].max()) + MAX_HUECO_S + 0.1
+    n_grid = int(np.ceil((t_fin - t_min) / step)) + 2
+    occ = np.zeros((2, n_grid), np.int16)
+    is_gk = (
+        jug["etiqueta"]
+        .astype(str)
+        .str.startswith("portero")
+        .groupby(jug["id_jugador"])
+        .any()
+        .to_dict()
+    )
+    grupos = {
+        pid: (
+            g["tiempo_s"].to_numpy(),
+            eq_s.loc[g.index].fillna(-1).to_numpy(int),
+            g.index.to_numpy(),
+        )
+        for pid, g in df.groupby("id_jugador", sort=False)
+    }
+    drop: list = []
+    orden_ids = sorted(
+        jug["id_jugador"].unique(),
+        key=lambda i: (int(is_gk.get(i, False)), n_obs.get(i, 0), i),
+        reverse=True,
+    )
+    for pid in orden_ids:
+        ts, eqs, idxs = grupos[pid]
+        kept = np.ones(len(ts), dtype=bool)
+        while True:
+            ks = np.flatnonzero(kept)
+            if not len(ks):
+                break
+            t0 = ts[ks]
+            a = np.maximum(0, np.floor((t0 - t_min) / step).astype(int))
+            dt = np.diff(t0, append=t0[-1] + MAX_HUECO_S)
+            t1 = np.where(dt <= MAX_HUECO_S + 1e-6, t0 + dt, t0)
+            b = np.minimum(
+                n_grid, np.maximum(a + 1, np.ceil((t1 - t_min) / step).astype(int))
+            )
+            b[-1] = min(n_grid, int(np.ceil((t1[-1] - t_min) / step)) + 1)
+            bad = [
+                k
+                for k, e, ak, bk in zip(ks, eqs[ks], a, b)
+                if e >= 0 and occ[e, ak:bk].max() >= tope
+            ]
+            if not bad:
+                a0, b0 = int(a[0]), min(n_grid, int(b[-1]) + 1)
+                usado = np.zeros((2, b0 - a0), bool)
+                for e, ak, bk in zip(eqs[ks], a, b):
+                    if e >= 0:
+                        usado[e, slice(ak - a0, bk - a0)] = True
+                occ[:, a0:b0] += usado
+                break
+            kept[bad] = False
+        if not kept.all():
+            drop.extend(idxs[~kept].tolist())
+    return (df.drop(index=drop), len(drop)) if drop else (df, 0)
 
 
 def _quitar_duplicados_colocados(
@@ -271,8 +341,7 @@ def _quitar_duplicados_colocados(
 ) -> tuple[pd.DataFrame, int]:
     """Quita fichas duplicadas del mismo equipo co-locadas (identidades cortas y filas pegadas).
 
-    Además, ningún equipo pinta más de `tope_equipo` fichas en un frame (reglamento F11): sobran
-    las de menos prioridad (interpoladas y de identidades cortas primero).
+    Además, ningún equipo pinta más de `tope_equipo` fichas simultáneas (reglamento F11).
     """
     eq = df["etiqueta"].map(_EQUIPO_PIZARRA)
     jug = df[eq.notna()].assign(_eq=eq[eq.notna()])
@@ -307,11 +376,7 @@ def _quitar_duplicados_colocados(
         xy = g[["x_m", "y_m"]].to_numpy(float)
         dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
         gk = g["etiqueta"].astype(str).str.startswith("portero").to_numpy(int)
-        if (
-            not np.triu(dist <= max(dist_m, dist_interp_m), k=1).any()
-            and gk.sum() <= 1
-            and len(g) <= tope_equipo
-        ):
+        if not np.triu(dist <= max(dist_m, dist_interp_m), k=1).any() and gk.sum() <= 1:
             continue
         ids = g["id_jugador"].to_numpy(int)
         re = g["es_real"].to_numpy(int)
@@ -324,7 +389,7 @@ def _quitar_duplicados_colocados(
         mantenidas: list[int] = []
         tiene_gk = False
         for k in orden:
-            if (gk[k] and tiene_gk) or len(mantenidas) >= tope_equipo:
+            if gk[k] and tiene_gk:
                 a_quitar.append(idx[k])
                 continue
             if any(
@@ -338,7 +403,8 @@ def _quitar_duplicados_colocados(
                     tiene_gk = True
     if a_quitar:
         df = df.drop(index=a_quitar)
-    return df, len(duplicadas) + len(a_quitar)
+    df, n_tope = _limitar_tope_continuo(df, n_obs, tope_equipo)
+    return df, len(duplicadas) + len(a_quitar) + n_tope
 
 
 def _filtrar_creible(
