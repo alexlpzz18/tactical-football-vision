@@ -23,6 +23,7 @@ Los parámetros finos de cada pieza viven en configs/tracking.yaml; el
 perfil decide QUÉ piezas se activan y con qué overrides.
 """
 
+import bisect
 import logging
 
 import numpy as np
@@ -258,12 +259,17 @@ def _perfil_bytetrack(
         alturas=alturas,
         cruces=cruces,
     )
+    cfg_rescate = cfg_tracking.get("rescate_huerfanas") or {}
+    if cfg_rescate.get("activo", False):
+        identidades = _rescatar_cadenas_huerfanas(
+            identidades, cache, fps, sample, cfg_rescate
+        )
     # El cosido corre SIN resolución local, a propósito: aquí se leía una clave
     # `_resolucion` que «inyectaba el processor» y que nadie escribía, así que el
     # resultado siempre fue `resolucion=None`. Cablearla se midió en las dos patas y
     # NO se adopta: fabrica quimeras (docs/resolucion_en_cosido.md). Sin resolución,
     # `jitter_px` no tiene efecto en este perfil.
-    return coser_por_pureza(
+    identidades = coser_por_pureza(
         identidades,
         colores,
         ParametrosCosidoPureza.desde_dict(cfg_tracking.get("cosido_pureza")),
@@ -271,6 +277,147 @@ def _perfil_bytetrack(
         jitter_px=_jitter(cfg_tracking, uso="cosido"),
         dt=dt,
     )
+    if cfg_rescate.get("activo", False):
+        identidades = _rellenar_huecos_huerfanas(identidades, cache, cfg_rescate)
+    return identidades
+
+
+def _rescatar_cadenas_huerfanas(
+    identidades: list[list[Tracklet]],
+    cache: list[dict],
+    fps: float,
+    sample: int,
+    cfg: dict,
+) -> list[list[Tracklet]]:
+    """Rescata cadenas de detecciones huérfanas (≥ min_frames) en metros."""
+    asignadas = {par for ident in identidades for tr in ident for par in tr.det_idxs}
+    conf_min = float(cfg.get("conf_min", 0.30))
+    dist_ex = float(cfg.get("dist_existente_m", 1.5))
+    params_a = ParametrosEtapaA(
+        v_max=float(cfg.get("v_max", 9.0)),
+        margen=float(cfg.get("margen", 1.0)),
+        ambig_factor=float(cfg.get("ambig_factor", 0.5)),
+        max_gap_dts=float(cfg.get("max_gap_dts", 3.0)),
+        min_frames=int(cfg.get("min_frames", 2)),
+    )
+    orphan_cache = []
+    mapa_idx: dict[int, list[int]] = {}
+    for e in cache:
+        fr = e["frame_idx"]
+        dets = e["dets"]
+        asig_pos = np.array(
+            [[d[0], d[1]] for j, d in enumerate(dets) if (fr, j) in asignadas],
+            dtype=float,
+        )
+        odets = []
+        omap = []
+        for j, d in enumerate(dets):
+            if (fr, j) in asignadas or d[6] < conf_min:
+                continue
+            if len(asig_pos) > 0:
+                if (
+                    np.min(np.linalg.norm(asig_pos - np.array([d[0], d[1]]), axis=1))
+                    <= dist_ex
+                ):
+                    continue
+            odets.append(d)
+            omap.append(j)
+        orphan_cache.append({"frame_idx": fr, "t": e["t"], "dets": odets})
+        mapa_idx[fr] = omap
+
+    rescatados = ConservativeTracker(params_a).procesar(orphan_cache, fps, sample)
+    if not rescatados:
+        return identidades
+
+    next_id = max((tr.id for ident in identidades for tr in ident), default=0) + 1
+    for tr in rescatados:
+        tr.det_idxs = [(fr, mapa_idx[fr][oj]) for fr, oj in tr.det_idxs]
+        tr.id = next_id
+        next_id += 1
+    logger.info("Rescate huérfanas: %d cadenas añadidas", len(rescatados))
+    return list(identidades) + [[tr] for tr in rescatados]
+
+
+def _rellenar_huecos_huerfanas(
+    identidades: list[list[Tracklet]],
+    cache: list[dict],
+    cfg: dict,
+) -> list[list[Tracklet]]:
+    """Convierte huecos interpolados en observaciones reales si cae una huérfana cerca."""
+    dist_hueco = float(cfg.get("dist_hueco_m", 1.5))
+    max_hueco = float(cfg.get("max_hueco_s", 6.0))
+    conf_min = float(cfg.get("conf_min", 0.30))
+    if dist_hueco <= 0 or not identidades:
+        return identidades
+
+    asignadas = {par for ident in identidades for tr in ident for par in tr.det_idxs}
+    frames_ord = [e["frame_idx"] for e in cache]
+    t_por_frame = {e["frame_idx"]: e["t"] for e in cache}
+    huerfanas: dict[int, list[tuple[int, np.ndarray]]] = {}
+    for e in cache:
+        fr = e["frame_idx"]
+        lista = [
+            (j, np.array([d[0], d[1]], dtype=float))
+            for j, d in enumerate(e["dets"])
+            if (fr, j) not in asignadas and d[6] >= conf_min
+        ]
+        if lista:
+            huerfanas[fr] = lista
+
+    cand_por_frame: dict[int, list[tuple[float, int, int, np.ndarray]]] = {}
+    for idx, ident in enumerate(identidades):
+        obs = sorted(
+            (f, t_por_frame[f], pos)
+            for tr in ident
+            for pos, (f, _) in zip(tr.pos, tr.det_idxs)
+            if f in t_por_frame
+        )
+        for (f0, t0, p0), (f1, t1, p1) in zip(obs[:-1], obs[1:]):
+            if t1 - t0 <= 0 or t1 - t0 > max_hueco:
+                continue
+            i0 = bisect.bisect_right(frames_ord, f0)
+            i1 = bisect.bisect_left(frames_ord, f1)
+            for fr in frames_ord[i0:i1]:
+                lista = huerfanas.get(fr)
+                if not lista:
+                    continue
+                alfa = (t_por_frame[fr] - t0) / (t1 - t0)
+                pi = p0 + alfa * (p1 - p0)
+                for j, po in lista:
+                    dist = float(np.linalg.norm(po - pi))
+                    if dist <= dist_hueco:
+                        cand_por_frame.setdefault(fr, []).append((dist, idx, j, po))
+
+    extra: dict[int, list[tuple[float, np.ndarray, int, int]]] = {}
+    for fr, cands in cand_por_frame.items():
+        cands.sort(key=lambda x: x[0])
+        usados_id: set[int] = set()
+        usados_j: set[int] = set()
+        for _dist, idx, j, po in cands:
+            if idx in usados_id or j in usados_j:
+                continue
+            usados_id.add(idx)
+            usados_j.add(j)
+            extra.setdefault(idx, []).append((t_por_frame[fr], po, j, fr))
+
+    for idx, nuevos in extra.items():
+        obs_tot = [
+            (t, pos, det_idx, fr)
+            for tr in identidades[idx]
+            for t, pos, (fr, det_idx) in zip(tr.ts, tr.pos, tr.det_idxs)
+        ]
+        obs_tot.extend(nuevos)
+        obs_tot.sort(key=lambda o: (o[3], o[0]))
+        t0, p0, j0, f0 = obs_tot[0]
+        tr_nuevo = Tracklet(identidades[idx][0].id, t0, p0, j0, f0)
+        for t, pos, det_idx, fr in obs_tot[1:]:
+            tr_nuevo.anadir(t, pos, det_idx, fr)
+        identidades[idx] = [tr_nuevo]
+
+    if extra:
+        n_obs = sum(len(v) for v in extra.values())
+        logger.info("Rescate huecos: %d huérfanas reintegradas", n_obs)
+    return identidades
 
 
 def _detecciones_en_cruce(cache: list[dict], iou_min: float = 0.1) -> set:

@@ -185,6 +185,18 @@ bytetrack:
   umbral_emparejamiento: 0.995
   usar_fps_efectivo: true
 
+rescate_huerfanas:
+  activo: true
+  conf_min: 0.30
+  dist_existente_m: 1.5
+  v_max: 9.0
+  margen: 1.0
+  ambig_factor: 0.5
+  max_gap_dts: 3.0
+  min_frames: 2
+  dist_hueco_m: 1.5
+  max_hueco_s: 6.0
+
 # FANTASMAS fuera del CSV (src/tracking/fantasmas.py; docs/segunda_opinion_27nov.md, sección 8): filas
 # INTERPOLADAS a ≤ radio_m de una detección real del mismo equipo o de un portero. Quita los picos de
 # 20-35 m del largo del bloque (el «fantasma del portero»). Medido en el alevín A con SigLIP + opción
