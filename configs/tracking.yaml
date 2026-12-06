@@ -193,7 +193,7 @@ rescate_huerfanas:
   margen: 1.0
   ambig_factor: 0.5
   max_gap_dts: 3.0
-  min_frames: 2
+  min_frames: 1
   dist_hueco_m: 1.5
   max_hueco_s: 6.0
 
