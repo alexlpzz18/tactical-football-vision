@@ -20,7 +20,6 @@ import numpy as np
 
 R = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(R))
-FPS_BENJA = 29.97002997002997
 TRAMO_BENJA = (8991, 10790)  # 5:00-6:00 de archivo
 UMBRAL_RATIO = 1.15
 MIN_OBS = 40
