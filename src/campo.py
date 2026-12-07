@@ -48,8 +48,3 @@ es la mejor estimación disponible y está documentada como tal.
 # Dimensiones del modelo métrico de la homografía (metros)
 LARGO_M = 100.0
 ANCHO_M = 64.0
-
-# Margen tolerado fuera de las líneas al exportar posiciones: el error de
-# proyección del fondo es real y recortar a las líneas exactas perdería
-# jugadores legítimos.
-MARGEN_M = 8.0
