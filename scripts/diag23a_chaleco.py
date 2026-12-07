@@ -22,7 +22,6 @@ import numpy as np
 
 R = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(R))
-from src.team_classification.chaleco import TORSO_COLS, TORSO_FILAS  # noqa: E402,F401
 
 MAX_FP = 0.005
 PATAS = {
