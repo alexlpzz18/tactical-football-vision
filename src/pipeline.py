@@ -1,7 +1,6 @@
 import cv2
 import numpy as np
 import supervision as sv
-from pathlib import Path
 import argparse
 
 from src.tracking.tracker import PlayerTracker
@@ -10,22 +9,18 @@ from src.team_classification.classifier import TeamClassifier
 
 # Colores para cada equipo en formato BGR (azul, verde, rojo)
 TEAM_COLORS = {
-    0: (255, 50, 50),    # Equipo A — azul
-    1: (50, 50, 255),    # Equipo B — rojo
-    2: (50, 255, 255),   # Árbitro — amarillo
+    0: (255, 50, 50),  # Equipo A — azul
+    1: (50, 50, 255),  # Equipo B — rojo
+    2: (50, 255, 255),  # Árbitro — amarillo
 }
 
 
 def annotate_frame(
-    frame: np.ndarray,
-    detections: sv.Detections,
-    team_ids: np.ndarray
+    frame: np.ndarray, detections: sv.Detections, team_ids: np.ndarray
 ) -> np.ndarray:
     annotated = frame.copy()
 
-    for i, (bbox, tracker_id) in enumerate(
-        zip(detections.xyxy, detections.tracker_id)
-    ):
+    for i, (bbox, tracker_id) in enumerate(zip(detections.xyxy, detections.tracker_id)):
         if tracker_id is None:
             continue
 
@@ -38,23 +33,14 @@ def annotate_frame(
 
         label = f"#{tracker_id}"
         cv2.putText(
-            annotated,
-            label,
-            (x1, y1 - 5),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.5,
-            color,
-            2
+            annotated, label, (x1, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2
         )
 
     return annotated
 
 
 def run_pipeline(
-    video_path: str,
-    model_path: str,
-    output_path: str,
-    confidence: float = 0.3
+    video_path: str, model_path: str, output_path: str, confidence: float = 0.3
 ) -> None:
     tracker = PlayerTracker(model_path, confidence)
     classifier = TeamClassifier(n_teams=2)
@@ -74,7 +60,7 @@ def run_pipeline(
     print(f"Resolución: {width}x{height} @ {fps}fps")
     print(f"Total frames: {total_frames}")
 
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
 
     frame_count = 0
@@ -98,8 +84,7 @@ def run_pipeline(
 
             if len(training_frames) >= 30:
                 classifier.fit_multiple(
-                    [f for f, d in training_frames],
-                    [d for f, d in training_frames]
+                    [f for f, d in training_frames], [d for f, d in training_frames]
                 )
                 classifier_fitted = True
                 print(f"Clasificador entrenado con {len(training_frames)} frames")
@@ -129,16 +114,25 @@ def main():
         description="Pipeline completo de análisis táctico de fútbol"
     )
     parser.add_argument("--video", required=True, help="Ruta al vídeo de entrada")
-    parser.add_argument("--model", required=True, help="Ruta al modelo YOLOv8 entrenado (.pt)")
-    parser.add_argument("--output", required=True, help="Ruta donde guardar el vídeo de salida")
-    parser.add_argument("--confidence", type=float, default=0.3, help="Umbral de confianza (default: 0.3)")
+    parser.add_argument(
+        "--model", required=True, help="Ruta al modelo YOLOv8 entrenado (.pt)"
+    )
+    parser.add_argument(
+        "--output", required=True, help="Ruta donde guardar el vídeo de salida"
+    )
+    parser.add_argument(
+        "--confidence",
+        type=float,
+        default=0.3,
+        help="Umbral de confianza (default: 0.3)",
+    )
     args = parser.parse_args()
 
     run_pipeline(
         video_path=args.video,
         model_path=args.model,
         output_path=args.output,
-        confidence=args.confidence
+        confidence=args.confidence,
     )
 
 
