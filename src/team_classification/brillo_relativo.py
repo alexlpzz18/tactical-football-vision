@@ -176,7 +176,7 @@ def votos_combinados(
         v = vrel.get(k)
         if v is not None and not np.isnan(v) and alto_corte > 0:
             h = max(float(alturas.get(k, alto_corte)), 1.0)
-            peso = min(2.0, (alto_corte / h) ** 2)
+            peso = min(3.0, alto_corte / h)
             voto += peso * max(-1.0, min(1.0, (float(v) - centro) / esc)) * signo_claro
         salida[k] = voto * (
             factor_solape if contaminadas and k in contaminadas else 1.0
