@@ -1495,6 +1495,14 @@ def _etiquetas_brillo(
         ) | detecciones_proximas(cache_cajas, float(cfg_br.get("dist_solape_m", 1.0)))
     escala = 0.5 * abs(informe["mediana_A"] - informe["mediana_B"])
     centro = 0.25 * (informe["mediana_A"] + informe["mediana_B"])
+    vrel = _centrar_por_profundidad(
+        vrel,
+        cache_cajas,
+        alturas,
+        alto_corte,
+        ancho,
+        int(cfg_br.get("bandas_profundidad", 8)),
+    )
     return (
         votos_combinados(
             vrel,
@@ -1509,6 +1517,48 @@ def _etiquetas_brillo(
         ),
         informe,
     )
+
+
+def _centrar_por_profundidad(vrel, cache_cajas, alturas, alto_corte, ancho, n_bandas):
+    """vrel con el sesgo de cada franja de profundidad (my) quitado.
+
+    El fondo detrás de la banda lejana sube el brillo relativo de todos los recortes de esa franja.
+    En cada una de `n_bandas` franjas se mide el punto medio (p25+p75)/2 de las detecciones de
+    referencia (alto ≥ alto_corte) y se resta su diferencia con el punto medio global. Se mide EN
+    el partido: no hay umbral por partido. Franjas con < 20 referencias no se tocan.
+    """
+    if n_bandas < 2 or ancho <= 0:
+        return vrel
+    banda = {
+        (e["frame_idx"], j): min(n_bandas - 1, max(0, int(d[1] / ancho * n_bandas)))
+        for e in cache_cajas
+        for j, d in enumerate(e["dets"])
+    }
+    ref = [
+        (banda[k], float(v))
+        for k, v in vrel.items()
+        if k in banda
+        and v is not None
+        and not np.isnan(v)
+        and alturas.get(k, 0) >= alto_corte
+    ]
+    if len(ref) < 20:
+        return vrel
+    valores = np.array([v for _, v in ref])
+    medio = 0.5 * (np.percentile(valores, 25) + np.percentile(valores, 75))
+    desfase = {}
+    for b in range(n_bandas):
+        vb = np.array([v for bb, v in ref if bb == b])
+        if len(vb) >= 20:
+            desfase[b] = 0.5 * (np.percentile(vb, 25) + np.percentile(vb, 75)) - medio
+    return {
+        k: (
+            v - desfase[banda[k]]
+            if k in banda and banda[k] in desfase and v is not None
+            else v
+        )
+        for k, v in vrel.items()
+    }
 
 
 def _etiquetas_siglip(
