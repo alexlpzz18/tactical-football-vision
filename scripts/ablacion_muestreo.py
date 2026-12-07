@@ -60,10 +60,6 @@ CRITERIO = {
 JITTER_1A1_MEDIDO = (
     2.2  # paso 3 del plan, medido el 16-oct (ver docs/plan_ablacion_1a1.md)
 )
-PILOTO = {
-    "frame_ini": 8991,
-    "frame_fin": 17982,
-}  # 5:00-10:00 de archivo (6:33-11:33 reproductor)
 OFFSET_GT, PASO_GT = 9750, 15
 GT = R / "data/annotations/gt_benja/annotations.xml"
 CONFIG_BASE = R / "configs/processor_benja_piloto5min.yaml"
