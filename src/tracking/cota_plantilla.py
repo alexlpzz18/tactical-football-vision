@@ -66,8 +66,7 @@ def _coste_entrelazado(
       una mediana global puede esconder una ventana donde divergen).
       None = mediana global (comportamiento original).
     """
-    ts_a, pos_a, frames_a = obs_a
-    ts_b, pos_b, frames_b = obs_b
+    frames_a, frames_b = obs_a[2], obs_b[2]  # frames observados de cada una
 
     # Exclusión mutua por CO-OBSERVACIÓN PURA (variante 3j): si ambas
     # identidades están detectadas en >= excl_coobservacion frames a la
