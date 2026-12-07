@@ -647,13 +647,20 @@ def _recortes_para_votar(
     return cerca
 
 
-def secuencia_ab(margenes: list[float], coste_cambio: float) -> list[str]:
+def secuencia_ab(
+    margenes: list[float],
+    coste_cambio: float,
+    dts: list[float] | None = None,
+    tau_hueco_s: float = 0.5,
+) -> list[str]:
     """La secuencia A/B más creíble para unos márgenes (positivo = A), con un coste por cambio.
 
     Viterbi de dos estados: maximiza la suma de la evidencia a favor del estado elegido menos
     `coste_cambio` por cada cambio de equipo. Usa pasado y futuro: una racha corta en contra no
     cambia la etiqueta; una sostenida sí, y el cambio cae donde la evidencia se da la vuelta.
-    Con `coste_cambio` = 0 es el signo de cada margen (decidir punto a punto).
+    Con `coste_cambio` = 0 es el signo de cada margen (decidir punto a punto). Si se pasan `dts`,
+    el coste decae exponencialmente en huecos temporales (`dt > 0.15` s) para facilitar el cambio
+    de equipo tras un corte o salto de identidad.
     """
     n = len(margenes)
     if n == 0:
@@ -664,8 +671,13 @@ def secuencia_ab(margenes: list[float], coste_cambio: float) -> list[str]:
     viene = np.zeros((n, 2), dtype=int)
     punt[0] = (m[0], -m[0])
     for k in range(1, n):
+        c = coste_cambio
+        if dts is not None and tau_hueco_s > 0.0:
+            gap = max(0.0, float(dts[k]) - 0.15)
+            if gap > 0.0:
+                c = coste_cambio * float(np.exp(-gap / tau_hueco_s))
         for s, ganancia in ((0, m[k]), (1, -m[k])):
-            quedarse, cambiar = punt[k - 1, s], punt[k - 1, 1 - s] - coste_cambio
+            quedarse, cambiar = punt[k - 1, s], punt[k - 1, 1 - s] - c
             viene[k, s] = s if quedarse >= cambiar else 1 - s
             punt[k, s] = max(quedarse, cambiar) + ganancia
     estado = int(np.argmax(punt[-1]))
@@ -882,7 +894,7 @@ def etiquetar_por_observacion(
 
     # Fase 1: por cada observación de una identidad A/B, ¿dispara el catálogo? y su A/B.
     por_identidad: dict[int, list[tuple]] = {}
-    margenes_de: dict[int, list[tuple[int, float]]] = {}
+    margenes_de: dict[int, list[tuple[int, float, float]]] = {}
     for id_identidad, identidad in enumerate(identidades, start=1):
         etiqueta = str(equipos.get(id_identidad, "otro"))
         es_staff_dentro = staff_dentro and etiqueta == "staff"
@@ -918,7 +930,7 @@ def etiquetar_por_observacion(
             continue
         pares = [(t, p) for t, p, _k in obs]
         decididas = []
-        margenes: list[tuple[int, float]] = []
+        margenes: list[tuple[int, float, float]] = []
         for t_actual, par, k_trozo in obs:
             cerca = [
                 (p, colores[p])
@@ -966,9 +978,11 @@ def etiquetar_por_observacion(
             decididas.append((par, k_trozo, dispara, nueva))
             if secuencia and nueva in ("A", "B"):
                 if margen_ext is not None:
-                    margenes.append((len(decididas) - 1, margen_ext))
+                    margenes.append((len(decididas) - 1, margen_ext, t_actual))
                 elif tiene_margen_ab:
-                    margenes.append((len(decididas) - 1, clasificador.margen_ab(media)))
+                    margenes.append(
+                        (len(decididas) - 1, clasificador.margen_ab(media), t_actual)
+                    )
         if secuencia and margenes:
             margenes_de[id_identidad] = margenes
         por_identidad[id_identidad] = (etiqueta, decididas)
@@ -979,17 +993,23 @@ def etiquetar_por_observacion(
         # grande que la del verde, y sin calibrar la secuencia se tragaba rachas verdes enteras
         # (verdes etiquetados blanco: 8 → 13 de 30). Cada lado se divide por su mediana, así
         # «una ventana típica» vale 1 para los dos equipos, y se acota a ±`tope_evidencia`.
-        todos = np.array([m for ms in margenes_de.values() for _i, m in ms])
+        todos = np.array([m for ms in margenes_de.values() for _i, m, _t in ms])
         esc_a = float(np.median(todos[todos > 0])) if (todos > 0).any() else 1.0
         esc_b = float(np.median(-todos[todos < 0])) if (todos < 0).any() else 1.0
         tope = float(cfg_sec.get("tope_evidencia", 2.0))
+        tau_hueco = float(cfg_sec.get("tau_hueco_s", 0.5))
         for id_identidad, margenes in margenes_de.items():
             _etq, decididas = por_identidad[id_identidad]
             evidencia = [
                 float(np.clip(m / (esc_a if m > 0 else esc_b), -tope, tope))
-                for _i, m in margenes
+                for _i, m, _t in margenes
             ]
-            for (i, _m), eq in zip(margenes, secuencia_ab(evidencia, coste_cambio)):
+            dts = [0.0] + [
+                margenes[k][2] - margenes[k - 1][2] for k in range(1, len(margenes))
+            ]
+            for (i, _m, _t), eq in zip(
+                margenes, secuencia_ab(evidencia, coste_cambio, dts, tau_hueco)
+            ):
                 par, k_trozo, dispara, _vieja = decididas[i]
                 decididas[i] = (par, k_trozo, dispara, eq)
 
