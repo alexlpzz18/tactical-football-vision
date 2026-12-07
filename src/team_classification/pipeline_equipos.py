@@ -890,6 +890,26 @@ def etiquetar_por_observacion(
     )
     coste_cambio = float(cfg_sec.get("coste_cambio", 4.0))
 
+    # ── FUERA DEL CAMPO, POR OBSERVACIÓN (flag `por_observacion.fuera_del_campo_m`) ──
+    # La regla de staff juzga la MEDIANA de la identidad, y con `min_observaciones` no ve a
+    # quien solo aparece unos frames: el banquillo, el público y quien está tras la línea de
+    # fondo salían con ficha de equipo. Con el flag, una observación de A/B con el pie a más
+    # de `fuera_del_campo_m` metros fuera de las líneas es staff (nadie juega allí). 0 = apagado.
+    fuera_m = float(cfg.get("fuera_del_campo_m", 0.0))
+    fuera_de: set[tuple[int, int]] = set()
+    if fuera_m > 0:
+        for id_identidad, identidad in enumerate(identidades, start=1):
+            if str(equipos.get(id_identidad, "otro")) not in ("A", "B"):
+                continue
+            for tracklet in identidad:
+                for par, pos in zip(tracklet.det_idxs, tracklet.pos):
+                    x, y = float(pos[0]), float(pos[1])
+                    if not (
+                        -fuera_m <= x <= modelo_campo.largo + fuera_m
+                        and -fuera_m <= y <= modelo_campo.ancho + fuera_m
+                    ):
+                        fuera_de.add((id_identidad, int(par[0])))
+
     # Fase 1: por cada observación de una identidad A/B, ¿dispara el catálogo? y su A/B.
     por_identidad: dict[int, list[tuple]] = {}
     margenes_de: dict[int, list[tuple[int, float, float]]] = {}
@@ -1049,6 +1069,9 @@ def etiquetar_por_observacion(
     n_vetadas = 0
     for id_identidad, (etiqueta, decididas) in por_identidad.items():
         for par, k_trozo, dispara, nueva in decididas:
+            if (id_identidad, par[0]) in fuera_de:
+                salida[(id_identidad, par[0])] = "staff"
+                continue
             if dispara and (permitido is None or permitido(id_identidad, k_trozo)):
                 salida[(id_identidad, par[0])] = "otro"
                 n_arbitro += 1
