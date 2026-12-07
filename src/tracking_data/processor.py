@@ -1093,14 +1093,13 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
     # que salta a otra persona (cambio de nivel imposible) se parte ahí, ANTES de clasificar, para
     # que cada trozo se etiquete y se suavice por separado.
     cfg_corte_tp = cfg_tracking.get("corte_teletransporte") or {}
-    n_cortes_tp = None
     if cfg_corte_tp.get("activo", False):
         from src.tracking.corte_teletransporte import (
             ParametrosCorte,
             cortar_teletransportes,
         )
 
-        identidades, n_cortes_tp = cortar_teletransportes(
+        identidades, _ = cortar_teletransportes(
             identidades, ParametrosCorte.desde_dict(cfg_corte_tp)
         )
 
