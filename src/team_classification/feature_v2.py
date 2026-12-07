@@ -37,8 +37,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-VERSION_FEATURE = 2
-
 # Disposición del vector v2 (por bloques, cada uno normalizado en L2):
 #   [0:256]   histograma HS 16x16 del PECHO   ← idéntico a la v1
 #   [256:272] histograma V de 16 bins del pecho
