@@ -262,8 +262,7 @@ clasificador_color:
 # Conclusión: el amarillo del árbitro NO está lejos de los dos prototipos
 # en un histograma HS de un torso de 15-40 px. Para separarlo hace falta
 # comportamiento (pegado a banda, no sigue el juego), no color.
-# Se deja implementado y en off: null = desactivado.
-agregacion_dist_max_prototipo_nota: ver arriba
+# Se deja implementado y en off (`agregacion.dist_max_prototipo`): null = desactivado.
 
 # ── Catálogo ABSOLUTO de equipaciones arbitrales ─────────────────────
 #
