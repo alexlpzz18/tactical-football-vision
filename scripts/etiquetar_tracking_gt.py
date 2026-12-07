@@ -54,12 +54,6 @@ from src.tracking_data.processor import posicionar_en_frame  # noqa: E402
 
 logger = logging.getLogger("gt_tracking")
 
-# Alto nominal de la caja que se sintetiza a partir del clic. El clic
-# marca los PIES, que es lo que proyecta la homografía; el alto solo sirve
-# para que el formato case con el del GT de Villaviciosa.
-ALTO_CAJA = 40
-ANCHO_CAJA = 18
-
 PLANTILLA = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>__TITULO__</title>
 <style>
