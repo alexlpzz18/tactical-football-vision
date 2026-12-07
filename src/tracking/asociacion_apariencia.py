@@ -59,7 +59,6 @@ class _Track:
         self.tracklet = Tracklet(tid, t, pos, det_idx, frame_idx)
         self.embs = [emb] if emb is not None else []
         self.ventana = ventana
-        self.confirmado = False
         self.n_obs = 1
 
     def anadir(self, t, pos, det_idx, frame_idx, emb):
