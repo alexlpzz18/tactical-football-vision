@@ -84,35 +84,32 @@ def bloques(
         for t_actual, par, pos in obs:
             if par[0] not in gt_m:
                 continue
-            if True:
-                if fijo is not None:
-                    eq = fijo
-                elif ventana_s > 0:
-                    cerca = [
-                        (p, colores[p])
-                        for t2, p, _q in obs
-                        if abs(t2 - t_actual) <= ventana_s / 2 and p in colores
-                    ]
-                    media = color_medio_limpio(cerca, None) if cerca else None
-                    eq = (
-                        clf.predict_color(media, solo_equipos=forzar_ab)
-                        if media is not None
-                        else etiqueta
-                    )
-                elif por_observacion and tuple(par) in colores:
-                    # `solo_equipos` fuerza a elegir entre A y B. Hace falta
-                    # para que la comparación sea justa: en Villaviciosa el
-                    # fit SÍ produce prototipo 'otro' y la etiqueta por
-                    # observación mandaba allí 219 puntos al tercer cajón,
-                    # así que el bloque encogía y las métricas cambiaban de
-                    # significado. En el benjamín no hay 'otro' y da igual.
-                    eq = clf.predict_color(colores[tuple(par)], solo_equipos=forzar_ab)
-                else:
-                    eq = etiqueta
-                if eq in ("A", "B"):
-                    pf.setdefault((par[0], eq), []).append(
-                        (float(pos[0]), float(pos[1]))
-                    )
+            if fijo is not None:
+                eq = fijo
+            elif ventana_s > 0:
+                cerca = [
+                    (p, colores[p])
+                    for t2, p, _q in obs
+                    if abs(t2 - t_actual) <= ventana_s / 2 and p in colores
+                ]
+                media = color_medio_limpio(cerca, None) if cerca else None
+                eq = (
+                    clf.predict_color(media, solo_equipos=forzar_ab)
+                    if media is not None
+                    else etiqueta
+                )
+            elif por_observacion and tuple(par) in colores:
+                # `solo_equipos` fuerza a elegir entre A y B. Hace falta
+                # para que la comparación sea justa: en Villaviciosa el
+                # fit SÍ produce prototipo 'otro' y la etiqueta por
+                # observación mandaba allí 219 puntos al tercer cajón,
+                # así que el bloque encogía y las métricas cambiaban de
+                # significado. En el benjamín no hay 'otro' y da igual.
+                eq = clf.predict_color(colores[tuple(par)], solo_equipos=forzar_ab)
+            else:
+                eq = etiqueta
+            if eq in ("A", "B"):
+                pf.setdefault((par[0], eq), []).append((float(pos[0]), float(pos[1])))
     return pf
 
 
