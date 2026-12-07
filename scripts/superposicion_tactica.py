@@ -39,7 +39,6 @@ sys.path.insert(0, str(R))
 from src.utils.video_ffmpeg import leer_frames_ffmpeg, tamano_video  # noqa: E402
 
 EQUIPO = {"A": "A", "B": "B", "portero_A": "A", "portero_B": "B"}
-NOMBRE_LINEA = ("def", "med", "ata")
 
 
 def cortes_1d(valores: np.ndarray, k: int = 3) -> list[np.ndarray]:

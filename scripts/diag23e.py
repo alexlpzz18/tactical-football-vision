@@ -30,7 +30,6 @@ CACHE_BALON_P1 = R / "data/tracking_benja/cache_balon_p1.pkl"  # la parte entera
 TRAMO_S = (300.0, 360.0)  # el tramo de 60 s del benjamín (minuto 5)
 TRAMO_CONTROL_S = (840.0, 960.0)  # minutos 14-16: contiene f27048 (campo de al lado)
 LARGO, ANCHO = 62.0, 40.0
-CLASES = ("campo_al_lado", "balon_real", "otro")
 
 
 def relojes(frame: int) -> str:
