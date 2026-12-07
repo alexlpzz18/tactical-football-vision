@@ -27,7 +27,7 @@ from scipy.optimize import minimize
 
 # Césped ARTIFICIAL del benjamín: tono ~54, saturación ~86 (medido en un frame de
 # desarrollo, no en el de calibración). La ladera de hierba natural de detrás es más
-# amarilla (tono 22-38): con el rango de line_detector (35-85) entraba y llenaba la
+# amarilla (tono 22-38): con el rango verde clásico (H 35-85) entraba y llenaba la
 # máscara de "líneas" que eran vallas y matorrales.
 VERDE_BAJO, VERDE_ALTO = np.array([45, 45, 40]), np.array([75, 200, 210])
 
