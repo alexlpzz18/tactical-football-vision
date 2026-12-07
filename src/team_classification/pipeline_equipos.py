@@ -672,10 +672,8 @@ def secuencia_ab(
     punt[0] = (m[0], -m[0])
     for k in range(1, n):
         c = coste_cambio
-        if dts is not None and tau_hueco_s > 0.0:
-            gap = max(0.0, float(dts[k]) - 0.15)
-            if gap > 0.0:
-                c = coste_cambio * float(np.exp(-gap / tau_hueco_s))
+        if dts is not None and tau_hueco_s > 0.0:  # sin hueco (dt ≤ 0,15 s), exp(0) = 1
+            c *= float(np.exp(-max(0.0, float(dts[k]) - 0.15) / tau_hueco_s))
         for s, ganancia in ((0, m[k]), (1, -m[k])):
             quedarse, cambiar = punt[k - 1, s], punt[k - 1, 1 - s] - c
             viene[k, s] = s if quedarse >= cambiar else 1 - s
@@ -1116,21 +1114,16 @@ def partir_identidades_por_equipo(
             actual.append(item)
         if actual:
             trozos.append((ultimo or etq_base, actual))
-        if len(trozos) <= 1:
+        # Con un solo trozo la identidad se conserva tal cual (con sus tracklets originales).
+        partir = len(trozos) > 1
+        for etq_t, items in trozos if partir else [(etq_base, obs)]:
             nid = len(nuevas_ids) + 1
-            nuevas_ids.append(ident)
-            nuevos_eq[nid] = etq_base
-            for item in obs:
-                if (i, item[0]) in etiquetas_por_obs:
-                    nuevas_obs[(nid, item[0])] = etiquetas_por_obs[(i, item[0])]
-            continue
-        for etq_t, items in trozos:
-            nid = len(nuevas_ids) + 1
-            f0, t0, p0, j0 = items[0]
-            tr = Tracklet(nid, t0, p0, j0, f0)
-            for f, t, p, j in items[1:]:
-                tr.anadir(t, p, j, f)
-            nuevas_ids.append([tr])
+            if partir:
+                f0, t0, p0, j0 = items[0]
+                tr = Tracklet(nid, t0, p0, j0, f0)
+                for f, t, p, j in items[1:]:
+                    tr.anadir(t, p, j, f)
+            nuevas_ids.append([tr] if partir else ident)
             nuevos_eq[nid] = etq_t
             for f, _t, _p, _j in items:
                 if (i, f) in etiquetas_por_obs:
