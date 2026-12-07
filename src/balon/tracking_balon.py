@@ -35,9 +35,6 @@ class ParametrosBalon:
     """Parámetros del tracking de balón, en unidades físicas."""
 
     # ── selección del balón activo ──
-    # Un balón parado durante más de esto y lejos de los jugadores no es
-    # el del partido (calentamiento, red de portería).
-    v_min_activo: float = 0.5  # m/s de mediana para considerarlo en juego
     # ⚠️ ESTE UMBRAL ESTABA EN 25 m Y NO PODÍA DISPARARSE. Medido sobre la
     # parte entera, la distancia del balón REAL al jugador más cercano
     # tiene mediana 1,6 m, p95 8,3, p99 17,2 y **máximo 25,7**: el umbral
