@@ -186,9 +186,9 @@ agregacion:
     # 5-dic: 1,5 -> 2,0 (alevín A sin SigLIP: cambios A<->B 25,7 -> 24,6/min, color 26,1 -> 24,9,
     # mini-GT 85,5 % igual, >11 A·B 25,1·13,3; con 1,0 empeora: 27,0/min).
     ventana_s: 2.0
-    # Una observación con el pie a > 1,5 m fuera de las líneas es staff (banquillo, público, tras
+    # Una observación con el pie a > 1,0 m fuera de las líneas es staff (banquillo, público, tras
     # la línea de fondo). Un jugador que pisa la línea queda dentro del margen.
-    fuera_del_campo_m: 1.5
+    fuera_del_campo_m: 1.0
     secuencia:
       activo: true
       # 4-dic (feedback visual de Alex: cambios de equipo en cruces a < 1 m): 2,0 -> 3,0. Con
