@@ -1290,6 +1290,12 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
                         for j, d in enumerate(e["dets"])
                     }
                 ),
+                # confianza de cada detección: la regla `portero_conf_min` (apagada por defecto)
+                confianzas={
+                    (e["frame_idx"], j): float(d[6])
+                    for e in cache_suavizado
+                    for j, d in enumerate(e["dets"])
+                },
             )
             if clasificador is not None
             else {}

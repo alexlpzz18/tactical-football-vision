@@ -695,8 +695,12 @@ def etiquetar_por_observacion(
     ocluidas: set[tuple[int, int]] | None = None,
     etiquetas_externas: dict | None = None,
     alturas: dict | None = None,
+    confianzas: dict | None = None,
 ) -> dict[tuple[int, int], str]:
     """{(id_identidad, frame_idx): etiqueta} decidida por VENTANA de color.
+
+    `confianzas` ({(frame, det): confianza del detector}) alimenta la regla
+    `portero_conf_min` (ver más abajo); sin él, esa regla no hace nada.
 
     VOTO PONDERADO POR CERCANÍA (docs/autopsia_f11.md, sección 6; interruptores apagados): con
     `etiquetas_externas` y `alturas` ({(frame, det): alto de la caja en px}), cada voto pesa
@@ -1123,6 +1127,22 @@ def etiquetar_por_observacion(
                 continue  # el A/B lo sigue decidiendo el voto de la identidad
             salida[(id_identidad, par[0])] = nueva
             n_cambios += nueva != etiqueta
+    # ── PORTERO CON DETECCIÓN DÉBIL (flag `por_observacion.portero_conf_min`) ──
+    # Las observaciones de un portero no pasan por el voto de color (las decide la posición), así
+    # que una detección muy dudosa cerca de la portería (un trozo de caja, una sombra) hereda la
+    # ficha de portero. Con el flag, la que tiene confianza del detector < `portero_conf_min`
+    # sale a 'otro'. GT demo del alevín A: los dos fantasmas coronados portero_B tienen 0,31 y
+    # 0,34; las cajas de personas reales, ≥ 0,67. 0 = apagado.
+    conf_portero = float(cfg.get("portero_conf_min", 0.0))
+    if conf_portero > 0 and confianzas:
+        for id_identidad, identidad in enumerate(identidades, start=1):
+            if str(equipos.get(id_identidad, "otro")) not in ("portero_A", "portero_B"):
+                continue
+            for tracklet in identidad:
+                for par in tracklet.det_idxs:
+                    c = confianzas.get((int(par[0]), int(par[1])))
+                    if c is not None and c < conf_portero:
+                        salida[(id_identidad, int(par[0]))] = "otro"
     if requiere:
         logger.info(
             "Catálogo que requiere identidad: %d observaciones que disparaban se quedan en A/B "

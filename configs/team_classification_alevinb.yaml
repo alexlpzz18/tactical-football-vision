@@ -197,6 +197,9 @@ agregacion:
     # mini-GT del alevín A (cajas de 12 px dentro de otra) miden 0,41-0,49 y salían a «otro».
     fragmento_alto_rel: 0.40
     fragmento_dist_m: 1.0
+    # Un PORTERO no vota por color: una detección con confianza < 0,36 (trozo, sombra) junto a la
+    # portería heredaba la ficha. Va a 'otro' (GT demo del alevín A: fantasmas portero_B 0,31-0,34).
+    portero_conf_min: 0.36
     secuencia:
       activo: true
       # 4-dic (feedback visual de Alex: cambios de equipo en cruces a < 1 m): 2,0 -> 3,0. Con
