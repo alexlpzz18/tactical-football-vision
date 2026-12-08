@@ -896,6 +896,10 @@ def etiquetar_por_observacion(
     # fondo salían con ficha de equipo. Con el flag, una observación de A/B con el pie a más
     # de `fuera_del_campo_m` metros fuera de las líneas es staff (nadie juega allí). 0 = apagado.
     fuera_m = float(cfg.get("fuera_del_campo_m", 0.0))
+    # Tras las LÍNEAS DE FONDO el margen puede ser menor (`fuera_del_fondo_m`): allí no hay banda
+    # que pisar en juego, y quien está detrás (público, recogepelotas) queda a 0,3-0,7 m. Por
+    # defecto, el mismo margen que en las bandas.
+    fondo_m = float(cfg.get("fuera_del_fondo_m", fuera_m))
     fuera_de: set[tuple[int, int]] = set()
     if fuera_m > 0:
         for id_identidad, identidad in enumerate(identidades, start=1):
@@ -905,7 +909,7 @@ def etiquetar_por_observacion(
                 for par, pos in zip(tracklet.det_idxs, tracklet.pos):
                     x, y = float(pos[0]), float(pos[1])
                     if not (
-                        -fuera_m <= x <= modelo_campo.largo + fuera_m
+                        -fondo_m <= x <= modelo_campo.largo + fondo_m
                         and -fuera_m <= y <= modelo_campo.ancho + fuera_m
                     ):
                         fuera_de.add((id_identidad, int(par[0])))
