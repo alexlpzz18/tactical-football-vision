@@ -1281,16 +1281,14 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
                 cfg_equipos,
                 ocluidas_obs,
                 etiquetas_externas=etiquetas_siglip,
-                # alto de cada caja: el peso del voto ponderado por cercanía (apagado si el
-                # YAML no lo pide; docs/autopsia_f11.md)
+                # alto de cada caja: el peso del voto ponderado por cercanía y la regla de
+                # fragmentos (las dos apagadas si el YAML no las pide; docs/autopsia_f11.md)
                 alturas=(
                     {
                         (e["frame_idx"], j): float(d[5] - d[3])
                         for e in cache_suavizado
                         for j, d in enumerate(e["dets"])
                     }
-                    if etiquetas_siglip
-                    else None
                 ),
             )
             if clasificador is not None

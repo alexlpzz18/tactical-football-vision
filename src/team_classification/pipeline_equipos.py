@@ -910,6 +910,40 @@ def etiquetar_por_observacion(
                     ):
                         fuera_de.add((id_identidad, int(par[0])))
 
+    # ── FRAGMENTOS, POR OBSERVACIÓN (flag `por_observacion.fragmento_alto_rel`) ──
+    # Una caja que mide menos de `fragmento_alto_rel` veces el alto de OTRA detección del mismo
+    # frame con el pie a ≤ `fragmento_dist_m` m es un trozo de esa persona (cabeza, pierna), no
+    # alguien más: a la misma profundidad dos personas miden casi lo mismo. Sale a 'otro'.
+    # 0 = apagado.
+    frag_rel = float(cfg.get("fragmento_alto_rel", 0.0))
+    frag_d = float(cfg.get("fragmento_dist_m", 1.0))
+    fragmento_de: set[tuple[int, int]] = set()
+    if frag_rel > 0 and alturas:
+        por_frame: dict[int, list[tuple]] = {}
+        for id_identidad, identidad in enumerate(identidades, start=1):
+            for tracklet in identidad:
+                for par, pos in zip(tracklet.det_idxs, tracklet.pos):
+                    alto = alturas.get((int(par[0]), int(par[1])))
+                    if alto is not None:
+                        por_frame.setdefault(int(par[0]), []).append(
+                            (
+                                id_identidad,
+                                int(par[1]),
+                                float(pos[0]),
+                                float(pos[1]),
+                                alto,
+                            )
+                        )
+        for f, obs_f in por_frame.items():
+            for id_i, j, x, y, alto in obs_f:
+                if any(
+                    k != j
+                    and alto < frag_rel * h2
+                    and np.hypot(x - x2, y - y2) <= frag_d
+                    for _, k, x2, y2, h2 in obs_f
+                ):
+                    fragmento_de.add((id_i, f))
+
     # Fase 1: por cada observación de una identidad A/B, ¿dispara el catálogo? y su A/B.
     por_identidad: dict[int, list[tuple]] = {}
     margenes_de: dict[int, list[tuple[int, float, float]]] = {}
@@ -1071,6 +1105,9 @@ def etiquetar_por_observacion(
         for par, k_trozo, dispara, nueva in decididas:
             if (id_identidad, par[0]) in fuera_de:
                 salida[(id_identidad, par[0])] = "staff"
+                continue
+            if (id_identidad, par[0]) in fragmento_de:
+                salida[(id_identidad, par[0])] = "otro"
                 continue
             if dispara and (permitido is None or permitido(id_identidad, k_trozo)):
                 salida[(id_identidad, par[0])] = "otro"

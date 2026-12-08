@@ -189,6 +189,10 @@ agregacion:
     # Una observación con el pie a > 1,0 m fuera de las líneas es staff (banquillo, público, tras
     # la línea de fondo). Un jugador que pisa la línea queda dentro del margen.
     fuera_del_campo_m: 1.0
+    # Una caja < 0,5 veces el alto de otra detección con el pie a <= 1 m es un TROZO de esa persona
+    # (fantasmas del GT demo del alevín A: 0,34-0,49; los jugadores no bajan de ~0,6). Va a 'otro'.
+    fragmento_alto_rel: 0.5
+    fragmento_dist_m: 1.0
     secuencia:
       activo: true
       # 4-dic (feedback visual de Alex: cambios de equipo en cruces a < 1 m): 2,0 -> 3,0. Con
