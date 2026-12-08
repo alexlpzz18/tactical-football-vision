@@ -192,9 +192,10 @@ agregacion:
     # Tras las líneas de fondo basta 0,25 m (GT demo del alevín A: 3 fichas falsas a 0,27-0,66 m
     # pasada la línea de x = 100; ningún jugador del GT demo pasa de x = 99).
     fuera_del_fondo_m: 0.25
-    # Una caja < 0,5 veces el alto de otra detección con el pie a <= 1 m es un TROZO de esa persona
-    # (fantasmas del GT demo del alevín A: 0,34-0,49; los jugadores no bajan de ~0,6). Va a 'otro'.
-    fragmento_alto_rel: 0.5
+    # Una caja < 0,40 veces el alto de otra detección con el pie a <= 1 m es un TROZO de esa persona
+    # (fantasmas del GT demo del alevín A: 0,30-0,396). 0,40 y no 0,5: tres jugadores reales del
+    # mini-GT del alevín A (cajas de 12 px dentro de otra) miden 0,41-0,49 y salían a «otro».
+    fragmento_alto_rel: 0.40
     fragmento_dist_m: 1.0
     secuencia:
       activo: true
