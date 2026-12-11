@@ -384,7 +384,33 @@ def _quitar_duplicados_colocados(df: pd.DataFrame) -> pd.DataFrame:
                 tiene_gk |= bool(gk[k])
     if a_quitar:
         df = df.drop(index=a_quitar)
+    df = _quitar_fragmentos_entre_rivales(df, n_obs)
     return _limitar_tope_continuo(df, n_obs, 11)
+
+
+def _quitar_fragmentos_entre_rivales(df: pd.DataFrame, n_obs: dict) -> pd.DataFrame:
+    """Quita la ficha con menos historia cuando dos fichas REALES de equipos rivales
+    caen a menos de `dist_m` en el mismo frame: dos personas no ocupan el mismo punto
+    (a ±0,3 m es un fragmento de caja pegado a otro jugador)."""
+    dist_m = 0.3
+    eq = df["etiqueta"].map(_EQUIPO_NUM)
+    reales = df[(eq.notna()) & (df["es_real"] == 1)].assign(_eq=eq)
+    a_quitar: list = []
+    for _frame, g in reales.groupby("frame", sort=False):
+        if g["_eq"].nunique() < 2:
+            continue
+        xy = g[["x_m", "y_m"]].to_numpy(float)
+        e = g["_eq"].to_numpy()
+        ids = g["id_jugador"].to_numpy(int)
+        idx = g.index.to_numpy()
+        dist = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
+        for a, b in zip(*np.where(np.triu(dist <= dist_m, k=1))):
+            if e[a] == e[b]:
+                continue
+            ia, ib = ids[a], ids[b]
+            corta = a if (n_obs.get(ia, 0), ia) < (n_obs.get(ib, 0), ib) else b
+            a_quitar.append(idx[corta])
+    return df.drop(index=a_quitar) if a_quitar else df
 
 
 def _filtrar_creible(
