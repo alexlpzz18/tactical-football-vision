@@ -140,7 +140,8 @@ staff:
   # Villaviciosa idéntico. No degrada nada en ninguna pata.
   # F11 (11-dic-2026): -0,75 y no -1,5. En el alevín A hay jugadores parados a 0,9-1,0 m por dentro
   # de la banda que salían como staff (Eval del alevín A). Solo este config; benja y villa igual.
-  tolerancia_lento_m: -0.75
+  # -0,65 y no -0,75: un jugador del alevín A que espera junto a la banda vive a 0,70 m dentro.
+  tolerancia_lento_m: -0.65
   vel_max_lento: 2.75
   # Y 25 observaciones, no 5: juzgar una VELOCIDAD no es juzgar una
   # mediana de posición. Con 5 muestras en medio segundo "se mueve poco"
