@@ -12,6 +12,8 @@
 # defiende ese lado. Verificado en GT: portero_A mediana mx=90.9,
 # portero_B mx=15.4; ningún jugador de campo tiene mediana en las áreas.
 porteros:
+  # Portero adelantado (fuera del área): último hombre casi siempre, en trozos largos.
+  min_ultimo_hombre_libre: 0.90
   # ADOPTADO el 26-ago-2026 (decisión de Alex). Las métricas de producto
   # EMPATAN dígito a dígito con la regla de área en las dos patas, así que
   # no se adopta por mejorar números sino por lo que la de área no puede

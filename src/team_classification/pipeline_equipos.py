@@ -366,6 +366,8 @@ def clasificar_identidades(
                 "min_frames_nuevos",
                 "margen_area_m",
                 "dup_dist_m",
+                "min_ultimo_hombre_libre",
+                "min_frames_libre",
             )
         }
         # Qué equipo defiende cada portería NO se configura a mano: se
@@ -442,6 +444,8 @@ def clasificar_identidades(
                             if k
                             in (
                                 "min_pisa_area",
+                                "min_ultimo_hombre_libre",
+                                "min_frames_libre",
                                 "min_presencia",
                                 "min_ultimo_hombre",
                                 "min_frames_nuevos",

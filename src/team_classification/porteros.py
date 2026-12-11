@@ -437,6 +437,11 @@ class ReglaPorteroUltimoHombre:
     # segundo portero a postes o personal sobre la línea de fondo mientras el portero real ya cubre
     # esos frames (lo que además les impedía pasar a `staff`).
     margen_borde_m: float = 1.5
+    # Portero adelantado: con su equipo atacando juega fuera del área y `pisa`
+    # lo descarta. Un fragmento largo que es casi siempre el último hombre y no
+    # convive con otro portero ya coronado lo es igualmente. 0 = desactivado.
+    min_ultimo_hombre_libre: float = 0.0
+    min_frames_libre: int = 300
 
     @classmethod
     def desde_dict(cls, d: dict | None) -> "ReglaPorteroUltimoHombre":
@@ -675,6 +680,19 @@ def aplicar_regla_portero_ultimo_hombre(
             union |= propios
             for fr, xy in pos_f.items():
                 union_pos.setdefault(fr, []).append(xy)
+        if params.min_ultimo_hombre_libre > 0:
+            for f in filas:
+                propios = frames_de[f["id"]]
+                if (
+                    f not in elegidos
+                    and len(propios) >= params.min_frames_libre
+                    and f["ultimo_hombre"] >= params.min_ultimo_hombre_libre
+                    # Solape por FRAME, sin atajo de distancia: un central que
+                    # coincide con el portero no puede entrar.
+                    and len(propios - union) >= 0.9 * len(propios)
+                ):
+                    elegidos.append(f)
+                    union |= propios
         presencia = len(union) / n_frames
         if not elegidos or presencia < params.min_presencia:
             # WARNING y no INFO a propósito: abstenerse NO es gratis. El
