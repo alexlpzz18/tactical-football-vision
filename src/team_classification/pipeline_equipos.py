@@ -1147,6 +1147,23 @@ def etiquetar_por_observacion(
                     c = confianzas.get((int(par[0]), int(par[1])))
                     if c is not None and c < conf_portero:
                         salida[(id_identidad, int(par[0]))] = "otro"
+    # ── CAÍDA DE CONFIANZA (flags `por_observacion.conf_caida_rel` y `conf_caida_max`) ──
+    # La pista que se engancha un instante a un trozo o a una mancha se delata porque la
+    # confianza del detector se hunde respecto a la de SU propia identidad: esa observación
+    # sale a 'otro'. Hacen falta las dos condiciones (baja en absoluto y respecto a su
+    # mediana): quien siempre se ve mal (jugador lejano) no se toca. 0 = apagado.
+    caida_rel = float(cfg.get("conf_caida_rel", 0.0))
+    caida_max = float(cfg.get("conf_caida_max", 0.0))
+    if caida_rel > 0 and confianzas:
+        for id_identidad, identidad in enumerate(identidades, start=1):
+            obs = [(int(p[0]), int(p[1])) for t in identidad for p in t.det_idxs]
+            confs = {o: confianzas[o] for o in obs if o in confianzas}
+            if not confs:
+                continue
+            limite = min(caida_max, caida_rel * float(np.median(list(confs.values()))))
+            for (frame, _), c in confs.items():
+                if c < limite:
+                    salida[(id_identidad, frame)] = "otro"
     if requiere:
         logger.info(
             "Catálogo que requiere identidad: %d observaciones que disparaban se quedan en A/B "
