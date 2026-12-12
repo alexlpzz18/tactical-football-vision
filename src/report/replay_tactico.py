@@ -416,6 +416,8 @@ def _quitar_fragmentos_entre_rivales(df: pd.DataFrame, n_obs: dict) -> pd.DataFr
 # Alto mínimo de una caja respecto al de una persona de pie en ese punto del campo
 # (src/tracking/altura_esperada.py). El ruido de las personas es ±8 %: 0,55 queda a más de 7 sigmas.
 ALTO_REL_MIN = 0.55
+ALTO_REL_MEDIANA_MIN = 0.70  # identidad entera que mide media persona
+MIN_OBS_MEDIANA = 5
 
 
 def _filtrar_creible(
@@ -450,6 +452,11 @@ def _filtrar_creible(
     balon, df = df[es_balon], df[~es_balon]
     if "alto_rel" in df.columns:  # media persona no es una persona: trozo, cono, bota
         df = df[~(df["alto_rel"] < ALTO_REL_MIN)]
+        # identidad ENTERA baja: la mediana de su alto_rel (solo filas reales) delata el fantasma
+        reales = df[df["es_real"] == 1].groupby("id_jugador")["alto_rel"]
+        med = reales.median()[reales.count() >= MIN_OBS_MEDIANA]
+        bajas = med.index[med < ALTO_REL_MEDIANA_MIN]
+        df = df[~df["id_jugador"].isin(bajas)]
 
     min_obs = 0
     if min_vida_s > 0:
