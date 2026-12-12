@@ -908,6 +908,15 @@ def etiquetar_por_observacion(
     # que pisar en juego, y quien está detrás (público, recogepelotas) queda a 0,3-0,7 m. Por
     # defecto, el mismo margen que en las bandas.
     fondo_m = float(cfg.get("fuera_del_fondo_m", fuera_m))
+    # Con `fuera_escala_alto`, el margen de las BANDAS crece con el error de proyección: una caja
+    # más baja que la mediana del partido está más lejos y 1 px de pie vale más metros, así que
+    # el margen se multiplica por (alto mediano / alto de la caja), nunca por menos de 1. El de
+    # las líneas de fondo no cambia (allí el margen ya es pequeño a propósito).
+    alto_med = (
+        float(np.median(list(alturas.values())))
+        if cfg.get("fuera_escala_alto", False) and alturas
+        else 0.0
+    )
     fuera_de: set[tuple[int, int]] = set()
     if fuera_m > 0:
         for id_identidad, identidad in enumerate(identidades, start=1):
@@ -916,9 +925,13 @@ def etiquetar_por_observacion(
             for tracklet in identidad:
                 for par, pos in zip(tracklet.det_idxs, tracklet.pos):
                     x, y = float(pos[0]), float(pos[1])
+                    banda_m = fuera_m
+                    if alto_med > 0:
+                        alto = float(alturas.get((int(par[0]), int(par[1])), alto_med))
+                        banda_m = fuera_m * max(1.0, alto_med / max(alto, 1.0))
                     if not (
                         -fondo_m <= x <= modelo_campo.largo + fondo_m
-                        and -fuera_m <= y <= modelo_campo.ancho + fuera_m
+                        and -banda_m <= y <= modelo_campo.ancho + banda_m
                     ):
                         fuera_de.add((id_identidad, int(par[0])))
 

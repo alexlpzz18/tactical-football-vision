@@ -194,6 +194,9 @@ agregacion:
     # Una observación con el pie a > 1,0 m fuera de las líneas es staff (banquillo, público, tras
     # la línea de fondo). Un jugador que pisa la línea queda dentro del margen.
     fuera_del_campo_m: 1.0
+    # El margen de las bandas crece con el alto mediano / alto de la caja (lejos, 1 px de pie
+    # vale más metros): jugadores lejanos pisando la banda salían como staff.
+    fuera_escala_alto: true
     # Tras las líneas de fondo basta 0,25 m (GT demo del alevín A: 3 fichas falsas a 0,27-0,66 m
     # pasada la línea de x = 100; ningún jugador del GT demo pasa de x = 99).
     fuera_del_fondo_m: 0.25
