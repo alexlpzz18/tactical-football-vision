@@ -413,6 +413,11 @@ def _quitar_fragmentos_entre_rivales(df: pd.DataFrame, n_obs: dict) -> pd.DataFr
     return df.drop(index=a_quitar) if a_quitar else df
 
 
+# Alto mínimo de una caja respecto al de una persona de pie en ese punto del campo
+# (src/tracking/altura_esperada.py). El ruido de las personas es ±8 %: 0,55 queda a más de 7 sigmas.
+ALTO_REL_MIN = 0.55
+
+
 def _filtrar_creible(
     df: pd.DataFrame, max_edad_interp_s: float, min_vida_s: float
 ) -> pd.DataFrame:
@@ -443,6 +448,8 @@ def _filtrar_creible(
 
     es_balon = df["etiqueta"].astype(str).str.startswith("balon")
     balon, df = df[es_balon], df[~es_balon]
+    if "alto_rel" in df.columns:  # media persona no es una persona: trozo, cono, bota
+        df = df[~(df["alto_rel"] < ALTO_REL_MIN)]
 
     min_obs = 0
     if min_vida_s > 0:

@@ -1375,6 +1375,23 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
     # que el replay no tenga que pintar de azul y rojo por convenio.
     colores_equipo = clasificador.colores_equipos() if clasificador else {}
 
+    # ALTO RELATIVO de cada caja (flag `por_observacion.alto_relativo`): va al CSV y la PIZARRA no
+    # pinta las filas que miden la mitad de una persona. La etiqueta de equipo no cambia.
+    altos_rel = None
+    if (cfg_por_obs or {}).get("alto_relativo", False):
+        from src.tracking.altura_esperada import altos_relativos
+
+        por_det = altos_relativos(
+            datos["cache"], cfg["campo_m"]["largo"], cfg["campo_m"]["ancho"]
+        )
+        altos_rel = {
+            (i, int(f)): por_det[(int(f), int(j))]
+            for i, identidad in enumerate(identidades, start=1)
+            for tracklet in identidad
+            for f, j in tracklet.det_idxs
+            if (int(f), int(j)) in por_det
+        }
+
     return exportar_posiciones(
         trayectorias,
         equipos,
@@ -1400,6 +1417,7 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
         cfg_fantasmas=cfg_tracking.get("quitar_fantasmas"),
         cfg_portero_tramo=(cfg_equipos or {}).get("portero_por_tramo"),
         filas_arbitro=filas_arbitro,
+        altos_rel=altos_rel,
     )
 
 
@@ -1730,6 +1748,7 @@ def exportar_posiciones(
     cfg_fantasmas: dict | None = None,
     cfg_portero_tramo: dict | None = None,
     filas_arbitro: set | None = None,
+    altos_rel: dict | None = None,
 ) -> pd.DataFrame:
     """Escribe el CSV de posiciones y el meta JSON (formato compatible).
 
@@ -1799,6 +1818,11 @@ def exportar_posiciones(
                 }
             )
     df = pd.DataFrame(filas).sort_values(["frame", "id_jugador"])
+    if altos_rel:  # alto de la caja / alto esperado ahí; vacío en las interpoladas
+        df["alto_rel"] = [
+            round(altos_rel[(i, f)], 2) if r and (i, f) in altos_rel else None
+            for i, f, r in zip(df["id_jugador"], df["frame"], df["es_real"])
+        ]
 
     # ETAPA FINAL DE FICHAS (docs/registro_mision.md, H2' y H3), apagada por defecto: partir una
     # ficha donde su etiqueta cambia de equipo y re-enlazar dentro de cada equipo. Solo cambia a

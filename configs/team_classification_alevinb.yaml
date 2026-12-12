@@ -209,6 +209,8 @@ agregacion:
     # se enganchó un instante a un trozo o una mancha. Va a 'otro'.
     conf_caida_rel: 0.50
     conf_caida_max: 0.40
+    # Alto de cada caja / alto esperado en ese punto, al CSV: la pizarra no pinta < 0,55 (trozos).
+    alto_relativo: true
     secuencia:
       activo: true
       # 4-dic (feedback visual de Alex: cambios de equipo en cruces a < 1 m): 2,0 -> 3,0. Con
