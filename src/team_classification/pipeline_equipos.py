@@ -918,6 +918,11 @@ def etiquetar_por_observacion(
         else 0.0
     )
     fuera_de: set[tuple[int, int]] = set()
+    # Las que solo están fuera por la franja FINA tras la línea de fondo (entre `fondo_m` y
+    # `fuera_m`): ahí un jugador que pisa la línea y el público se confunden por posición, así que
+    # con `fondo_margen_color` > 0 solo son staff si su color NO es claramente de un equipo.
+    fondo_suave: set[tuple[int, int]] = set()
+    margen_fondo = float(cfg.get("fondo_margen_color", 0.0))
     if fuera_m > 0:
         for id_identidad, identidad in enumerate(identidades, start=1):
             if str(equipos.get(id_identidad, "otro")) not in ("A", "B"):
@@ -934,6 +939,11 @@ def etiquetar_por_observacion(
                         and -banda_m <= y <= modelo_campo.ancho + banda_m
                     ):
                         fuera_de.add((id_identidad, int(par[0])))
+                        if margen_fondo > 0 and (
+                            -fuera_m <= x <= modelo_campo.largo + fuera_m
+                            and -banda_m <= y <= modelo_campo.ancho + banda_m
+                        ):
+                            fondo_suave.add((id_identidad, int(par[0])))
 
     # ── FRAGMENTOS, POR OBSERVACIÓN (flag `por_observacion.fragmento_alto_rel`) ──
     # Una caja que mide menos de `fragmento_alto_rel` veces el alto de OTRA detección del mismo
@@ -1084,11 +1094,17 @@ def etiquetar_por_observacion(
             dts = [0.0] + [
                 margenes[k][2] - margenes[k - 1][2] for k in range(1, len(margenes))
             ]
-            for (i, _m, _t), eq in zip(
-                margenes, secuencia_ab(evidencia, coste_cambio, dts, tau_hueco)
+            for (i, _m, _t), eq, ev in zip(
+                margenes,
+                secuencia_ab(evidencia, coste_cambio, dts, tau_hueco),
+                evidencia,
             ):
                 par, k_trozo, dispara, _vieja = decididas[i]
                 decididas[i] = (par, k_trozo, dispara, eq)
+                # Color claro de SU equipo (evidencia calibrada a favor de la etiqueta elegida)
+                clave = (id_identidad, int(par[0]))
+                if clave in fondo_suave and (ev if eq == "A" else -ev) >= margen_fondo:
+                    fuera_de.discard(clave)
 
     # Fase 2 (solo con el flag): fracción que dispara por identidad y por trozo.
     permitido = None
