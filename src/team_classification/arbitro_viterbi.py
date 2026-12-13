@@ -375,23 +375,21 @@ def pista_por_tono_hs(
                 jug_s.extend(arr.tolist())
     if not arb_s or not jug_s:
         return {}
-    mod = estimar_modelo(
-        np.asarray(arb_s),
-        np.asarray(jug_s),
-        [0.0, 0.02, 0.05, 0.10, 0.20, 0.35, 0.50, 1.0001],
-    )
     logger.info(
         "Árbitro (Viterbi, tono HS): bin %d (presencia %.1f %%)",
         b_star,
         100 * pres_star,
     )
-    return pista_del_arbitro(
-        cache,
-        scores,
-        (np.asarray(mod["bins"], float), np.asarray(mod["log_lr"], float)),
-        params,
-        dimensiones,
-    )
+    # 2 pasadas (EM): la muestra de arriba está truncada en 0,25 (todo < 0,2 valía −5 como un 0 y
+    # la pista se soltaba al apagarse el tono); la 2.ª re-estima con la propia pista y el resto.
+    bins_hs = [0, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 1.0001]
+    for _ in range(2):
+        mod = estimar_modelo(np.asarray(arb_s), np.asarray(jug_s), bins_hs)
+        modelo = (np.asarray(mod["bins"], float), np.asarray(mod["log_lr"], float))
+        pista = pista_del_arbitro(cache, scores, modelo, params, dimensiones)
+        arb_s = [scores[(f, j)] for f, j in pista.items() if (f, j) in scores]
+        jug_s = [s for (f, j), s in scores.items() if pista.get(f) != j]
+    return pista
 
 
 def filas_de_la_pista(identidades, pista: dict[int, int]) -> set[tuple[int, int]]:
