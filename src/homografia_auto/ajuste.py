@@ -267,31 +267,40 @@ def _previa(z, regla) -> np.ndarray:
     )
 
 
-def refinar_dt(s: Solucion, e: Escena, tau: float, nfev: int = 12) -> Solucion:
+def _interpolar(
+    img: np.ndarray, x: np.ndarray, y: np.ndarray, borde: float
+) -> np.ndarray:
+    """Interpolación bilineal exacta en float64 (diferenciable para least_squares)."""
+    h, w = img.shape
+    fin = np.isfinite(x) & np.isfinite(y)
+    xc = np.clip(np.where(fin, x, 0.0), 0.0, w - 1.0001)
+    yc = np.clip(np.where(fin, y, 0.0), 0.0, h - 1.0001)
+    x0 = np.floor(xc).astype(np.int32)
+    y0 = np.floor(yc).astype(np.int32)
+    dx = xc - x0
+    dy = yc - y0
+    v = (
+        (1.0 - dx) * (1.0 - dy) * img[y0, x0]
+        + dx * (1.0 - dy) * img[y0, x0 + 1]
+        + (1.0 - dx) * dy * img[y0 + 1, x0]
+        + dx * dy * img[y0 + 1, x0 + 1]
+    )
+    return np.where(fin, v, borde)
+
+
+def refinar_dt(s: Solucion, e: Escena, tau: float, nfev: int = 25) -> Solucion:
     """Ajuste grueso contra el mapa de distancias."""
-    dt = cv2.GaussianBlur(np.minimum(e.dt, tau).astype(np.float32), (0, 0), 1.0)
-    t = {
-        k: len(modelo.muestrear(v, 3.0))
-        for k, v in modelo.marcas(s.regla, s.largo, s.ancho).items()
-    }
+    dt = cv2.GaussianBlur(np.minimum(e.dt, tau).astype(np.float32), (0, 0), 1.0).astype(
+        np.float64
+    )
+    pl = Plantilla(s.regla, 3.0)
+    pesos = pl.w * np.sqrt(8.0)
 
     def res(z):
-        sal = []
-        for k, pol in modelo.marcas(s.regla, z[8], z[9]).items():
-            p = camara.proyectar(
-                z[:8], _por_parametro(pol, np.linspace(0, 1, t[k])), s.optica, e.w, e.h
-            )
-            p = np.nan_to_num(p, nan=-9.0)
-            v = cv2.remap(
-                dt,
-                p[None, :, 0].astype(np.float32),
-                p[None, :, 1].astype(np.float32),
-                cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_CONSTANT,
-                borderValue=float(tau) * 0.6,
-            )
-            sal.append(v[0] * PESO.get(k.split("_")[0], 0.8) / np.sqrt(t[k] / 8))
-        return np.r_[np.concatenate(sal), _previa(z, s.regla)]
+        pts = pl.puntos(z[8:][None])[0]
+        p = camara.proyectar(z[:8], pts, s.optica, e.w, e.h)
+        v = _interpolar(dt, p[:, 0], p[:, 1], float(tau))
+        return np.r_[v * pesos, _previa(z, s.regla)]
 
     return _minimizar(res, s, nfev)
 
@@ -308,6 +317,7 @@ def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
     """
     sal = {}
     s_ = np.arange(-radio, radio + 0.01, 0.5)
+    w_s = np.exp(-0.5 * (s_ / (0.65 * max(radio, 1.0))) ** 2)
     for k, pol in modelo.marcas(s.regla, s.largo, s.ancho).items():
         t = np.linspace(0, 1, n)
         p = camara.proyectar(s.q, _por_parametro(pol, t), s.optica, e.w, e.h)
@@ -326,11 +336,23 @@ def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
         nn = np.c_[-g[:, 1], g[:, 0]] / (np.linalg.norm(g, axis=1)[:, None] + 1e-9)
         q = (p[:, None] + s_[None, :, None] * nn[:, None]).astype(np.float32)
         v = cv2.remap(e.resp, q[..., 0], q[..., 1], cv2.INTER_LINEAR)
-        j = v.argmax(1)
-        hay = (v.max(1) > 5) & (j > 0) & (j < len(s_) - 1)
-        c = p + s_[j][:, None] * nn
-        # la cresta tiene que ser una raya detectada, no una mota de césped
-        ci = np.clip(c.astype(int), 0, [e.w - 1, e.h - 1])
+        dq = cv2.remap(e.dt, q[..., 0], q[..., 1], cv2.INTER_LINEAR)
+        pico = np.zeros_like(v, dtype=bool)
+        pico[:, 1:-1] = (v[:, 1:-1] >= v[:, :-2]) & (v[:, 1:-1] >= v[:, 2:])
+        cand = np.where(pico & (dq < 2.5), v * w_s, -1.0)
+        j = cand.argmax(1)
+        rows = np.arange(len(j))
+        v0 = v[rows, j]
+        jm = np.clip(j - 1, 0, len(s_) - 1)
+        jp = np.clip(j + 1, 0, len(s_) - 1)
+        vm, vp = v[rows, jm], v[rows, jp]
+        hay = (cand[rows, j] > 0) & (v0 > 5) & (j > 0) & (j < len(s_) - 1)
+        denom = vm - 2.0 * v0 + vp
+        ok_sub = hay & (denom < -1e-6)
+        sub = np.where(ok_sub, 0.5 * (vm - vp) / np.where(ok_sub, denom, -1.0), 0.0)
+        desp = s_[j] + np.clip(sub, -0.5, 0.5) * 0.5
+        c = p + desp[:, None] * nn
+        ci = np.clip(np.round(c).astype(int), 0, [e.w - 1, e.h - 1])
         hay &= e.dt[ci[:, 1], ci[:, 0]] < 3
         sal[k] = (t, p, c, nn, hay)
     return sal
@@ -352,12 +374,11 @@ def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion
             sal = []
             for k, t, c, n in obs:
                 p = camara.proyectar(z[:8], _por_parametro(m[k], t), s.optica, e.w, e.h)
-                sal.append(
-                    np.nan_to_num(((p - c) * n).sum(1), nan=50.0) / np.sqrt(len(t) / 15)
-                )
+                peso = PESO.get(k.split("_")[0], 0.8) / np.sqrt(len(t) / 15)
+                sal.append(np.nan_to_num(((p - c) * n).sum(1), nan=50.0) * peso)
             return np.r_[np.concatenate(sal), 0.5 * _previa(z, s.regla)]
 
-        s = _minimizar(res, s, 20)
+        s = _minimizar(res, s, 25)
     return s
 
 
@@ -471,6 +492,17 @@ def _evolucionar_grupos(
     return sal
 
 
+def _diversas_sol(sols: list[Solucion], sep: float = 0.35) -> list[Solucion]:
+    """Conserva la mejor solución por cada valle distinto (grupo + firma de cámara)."""
+    sal, vistos = [], []
+    for s in sols:
+        f = _firma(s.q)
+        if all(s.grupo != g or np.abs(f - fv).max() > sep for g, fv in vistos):
+            sal.append(s)
+            vistos.append((s.grupo, f))
+    return sal
+
+
 def _seleccionar_con_cuota(
     sols: list[Solucion], grupos: list[int], total: int, cuota: int
 ) -> list[Solucion]:
@@ -537,12 +569,14 @@ def buscar(
     ref = []
     for s in cand:
         ek = escenas[s.grupo]
-        s = refinar_dt(s, ek, 0.008 * ek.w)
+        s = refinar_dt(s, ek, 0.025 * ek.w, nfev=20)
+        s = refinar_dt(s, ek, 0.008 * ek.w, nfev=25)
         s.coste = coste_total(s, ek, 0.005 * ek.w)
         ref.append(s)
     ref.sort(key=lambda s: s.coste)
+    ref_div = _diversas_sol(ref, 0.35)
     fin = []
-    for s in _seleccionar_con_cuota(ref, v_idx, 5, 1):
+    for s in _seleccionar_con_cuota(ref_div, v_idx, 5, 1):
         ek = escenas[s.grupo]
         s = refinar_crestas(s, ek)
         s.coste = coste_total(s, ek, 0.005 * ek.w)
