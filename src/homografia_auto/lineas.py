@@ -73,6 +73,108 @@ def rayas(
     return adelgazar(buena[et].astype(np.uint8)) * 255, resp
 
 
+def _limpiar_grupo(m: np.ndarray, w: int) -> np.ndarray:
+    n, et, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if n <= 1:
+        return m
+    diag = np.hypot(st[:, 2], st[:, 3])
+    buena = (diag >= 0.01 * w) | (st[:, 4] >= 12)
+    buena[0] = False
+    return (buena[et] * 255).astype(np.uint8)
+
+
+def agrupar_rayas(
+    img: np.ndarray, mask: np.ndarray, resp: np.ndarray, cesped: np.ndarray
+) -> list[np.ndarray]:
+    """Agrupa las rayas en hasta 2 colores aprendidos de la imagen (contraste vs césped)."""
+    ys, xs = np.nonzero(mask)
+    if len(xs) < 200:
+        return [mask]
+    h, w = mask.shape
+    solo = ((cesped > 0) & (cv2.dilate(mask, np.ones((15, 15), np.uint8)) == 0)).astype(
+        np.float32
+    )
+    w_g = cv2.blur(solo, (31, 31))
+    fondo = cv2.blur(img.astype(np.float32) * solo[..., None], (31, 31)) / np.maximum(
+        w_g[..., None], 1e-3
+    )
+    med = (
+        np.median(img[solo > 0], axis=0).astype(np.float32)
+        if solo.any()
+        else np.zeros(3, np.float32)
+    )
+    fondo = np.where(w_g[..., None] > 0.05, fondo, med)
+    offs = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+    r_cand = np.stack(
+        [
+            resp[np.clip(ys + dy, 0, h - 1), np.clip(xs + dx, 0, w - 1)]
+            for dy, dx in offs
+        ],
+        1,
+    )
+    best = r_cand.argmax(1)
+    dys = np.array([o[0] for o in offs])[best]
+    dxs = np.array([o[1] for o in offs])[best]
+    py, px = np.clip(ys + dys, 0, h - 1), np.clip(xs + dxs, 0, w - 1)
+    delta = img[py, px].astype(np.float32) - fondo[py, px]
+    norma = np.linalg.norm(delta, axis=1)
+    u = delta / np.maximum(norma[:, None], 1e-3)
+    fiable = norma >= max(12.0, float(np.percentile(norma, 25)))
+    if fiable.sum() < 200:
+        return [mask]
+    uf = u[fiable]
+    uc = uf - uf.mean(0)
+    _, _, vt = np.linalg.svd(uc, full_matrices=False)
+    proj = uc @ vt[0]
+    p25, p75 = np.percentile(proj, [25, 75])
+    c0 = uf[proj <= p25].mean(0)
+    c1 = uf[proj >= p75].mean(0)
+    if np.linalg.norm(c0) < 1e-6 or np.linalg.norm(c1) < 1e-6:
+        return [mask]
+    c0 /= np.linalg.norm(c0)
+    c1 /= np.linalg.norm(c1)
+    for _ in range(15):
+        d0 = np.linalg.norm(uf - c0, axis=1)
+        d1 = np.linalg.norm(uf - c1, axis=1)
+        lbl = d1 < d0
+        if not lbl.any() or lbl.all():
+            return [mask]
+        c0_n, c1_n = uf[~lbl].mean(0), uf[lbl].mean(0)
+        if np.linalg.norm(c0_n) < 1e-6 or np.linalg.norm(c1_n) < 1e-6:
+            return [mask]
+        c0 = c0_n / np.linalg.norm(c0_n)
+        c1 = c1_n / np.linalg.norm(c1_n)
+    d0 = np.linalg.norm(uf - c0, axis=1)
+    d1 = np.linalg.norm(uf - c1, axis=1)
+    lbl = d1 < d0
+    n0, n1 = int((~lbl).sum()), int(lbl.sum())
+    if n0 == 0 or n1 == 0:
+        return [mask]
+    sep = float(np.linalg.norm(c0 - c1))
+    med_d0, med_d1 = float(np.median(d0[~lbl])), float(np.median(d1[lbl]))
+    if (
+        sep < 0.30
+        or sep < 1.8 * (med_d0 + med_d1 + 1e-6)
+        or min(n0, n1) < max(150, int(0.05 * len(uf)))
+    ):
+        return [mask]
+    da0 = np.linalg.norm(u - c0, axis=1)
+    da1 = np.linalg.norm(u - c1, axis=1)
+    g_all = da1 < da0
+    valido = np.minimum(da0, da1) <= 0.45
+    grupos = []
+    for cond in (~g_all & valido, g_all & valido):
+        gm = np.zeros((h, w), np.uint8)
+        gm[ys[cond], xs[cond]] = 255
+        gm = _limpiar_grupo(gm, w)
+        if (gm > 0).sum() >= 120:
+            grupos.append(gm)
+    if len(grupos) < 2:
+        return [mask]
+    grupos.sort(key=lambda g: int((g > 0).sum()), reverse=True)
+    return grupos
+
+
 def adelgazar(img: np.ndarray, iteraciones: int = 12) -> np.ndarray:
     """Esqueleto de Zhang-Suen (numpy)."""
     img = img.copy()
