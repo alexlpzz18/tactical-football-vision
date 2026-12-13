@@ -7,6 +7,11 @@ from src.homografia_auto import ajuste, modelo
 # Logística: término independiente, apoyo, raya explicada, marcas de escala, ventaja sobre la
 # 2.ª solución
 PESOS = np.array([-9.0, 6.0, 4.0, 3.0, 3.0])
+# Cámara rasante: por debajo de esta altura (m) el campo se ve casi de canto y un píxel del fondo
+# abarca metros, así que no se puede prometer < 1 m. Es también la firma de la búsqueda que aplasta
+# el campo contra el horizonte (cámara a 1-2 m). Cada metro por debajo resta H_PESO al logit.
+H_MINIMA = 3.5
+H_PESO = 4.0
 
 
 def medir(sols: list[ajuste.Solucion], e: ajuste.Escena) -> dict:
@@ -30,6 +35,7 @@ def medir(sols: list[ajuste.Solucion], e: ajuste.Escena) -> dict:
         explicada=explicada,
         escala=min(escala, 3) / 3,
         ventaja=ventaja,
+        altura=float(s.q[2]),
         marcas=marcas,
     )
 
@@ -40,4 +46,5 @@ def _distinta(a, b) -> bool:
 
 def probabilidad(m: dict) -> float:
     x = PESOS @ [1.0, m["apoyo"], m["explicada"], m["escala"], m["ventaja"]]
+    x += H_PESO * min(m.get("altura", H_MINIMA) - H_MINIMA, 0.0)
     return float(1 / (1 + np.exp(-x)))
