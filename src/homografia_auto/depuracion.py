@@ -8,10 +8,14 @@ import numpy as np
 from src.homografia_auto import ajuste, camara
 
 
-def dibujar(img, rayas, cesped, s, medidas, confianza, e) -> np.ndarray:
+def dibujar(
+    img, rayas, cesped, s, medidas, confianza, e, rayas_todas=None
+) -> np.ndarray:
     o = (img * 0.55).astype(np.uint8)
     cont, _ = cv2.findContours(cesped, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(o, cont, -1, (255, 120, 0), 1)
+    if rayas_todas is not None:
+        o[cv2.dilate(rayas_todas, np.ones((2, 2), np.uint8)) > 0] = (160, 80, 180)
     o[cv2.dilate(rayas, np.ones((2, 2), np.uint8)) > 0] = (0, 255, 255)
     txt = "SIN SOLUCION"
     if s is not None:

@@ -46,6 +46,7 @@ class Solucion:
     ancho: float
     coste: float
     detalle: dict = field(default_factory=dict)
+    grupo: int = 0
 
 
 def escena(resp: np.ndarray, rayas: np.ndarray, cesped: np.ndarray) -> Escena:
@@ -53,13 +54,14 @@ def escena(resp: np.ndarray, rayas: np.ndarray, cesped: np.ndarray) -> Escena:
     paso = max(1, len(xs) // 1500)
     h, w = rayas.shape
     dt = cv2.distanceTransform((rayas == 0).astype(np.uint8), cv2.DIST_L2, 5)
+    resp_f = np.where(dt < 4.0, resp, 0.0).astype(np.float32)
     g = np.stack(
         np.meshgrid(np.linspace(0.02, 0.98, 24) * w, np.linspace(0.02, 0.98, 20) * h),
         -1,
     ).reshape(-1, 2)
     g = g[cesped[g[:, 1].astype(int), g[:, 0].astype(int)] > 0]
     return Escena(
-        cv2.GaussianBlur(resp, (0, 0), 0.8),
+        cv2.GaussianBlur(resp_f, (0, 0), 0.8),
         dt,
         cesped,
         np.c_[xs, ys][::paso].astype(float),
@@ -135,30 +137,25 @@ _U = np.stack(
 ).reshape(-1, 2)
 
 
-def coste_directo(
-    Z: np.ndarray, pl: Plantilla, e: Escena, optica: str, tau: float
-) -> np.ndarray:
-    """Z = N×10 (cámara + largo + ancho). Suma de:
-    - modelo visible que NO cae sobre una raya;
-    - campo proyectado que NO cae en césped;
-    - césped de la imagen que NO cae en el campo (evita campos encogidos o aplastados);
-    - muy poco modelo a la vista."""
-    sal = np.empty(len(Z))
+def coste_directo_lote(
+    Z: np.ndarray, pl: Plantilla, escenas: list[Escena], optica: str, tau: float
+) -> list[np.ndarray]:
+    """Evalúa N cámaras contra varias máscaras de rayas compartiendo las proyecciones."""
+    e0 = escenas[0]
+    sal = [np.empty(len(Z)) for _ in escenas]
     for a in range(0, len(Z), 3000):
         z = Z[a : a + 3000]  # noqa: E203
         den, p = _dentro(
-            camara.proyectar(z[:, :8], pl.puntos(z[:, 8:]), optica, e.w, e.h), e
+            camara.proyectar(z[:, :8], pl.puntos(z[:, 8:]), optica, e0.w, e0.h), e0
         )
-        d = np.minimum(e.dt[p[..., 1], p[..., 0]], tau) / tau
         vis = (den * pl.w).sum(1)
-        c = (np.where(den, d, 0) * pl.w).sum(1) / np.maximum(vis, 1e-6)
         dm, m = _dentro(
-            camara.proyectar(z[:, :8], _U * z[:, None, 8:], optica, e.w, e.h), e
+            camara.proyectar(z[:, :8], _U * z[:, None, 8:], optica, e0.w, e0.h), e0
         )
-        hierba = ((e.cesped[m[..., 1], m[..., 0]] > 0) & dm).sum(1) / np.maximum(
+        hierba = ((e0.cesped[m[..., 1], m[..., 0]] > 0) & dm).sum(1) / np.maximum(
             dm.sum(1), 1
         )
-        g = camara.a_suelo_lote(z[:, :8], e.hierba, optica, e.w, e.h)
+        g = camara.a_suelo_lote(z[:, :8], e0.hierba, optica, e0.w, e0.h)
         with np.errstate(invalid="ignore"):
             en = (
                 (g[..., 0] > -4)
@@ -167,10 +164,19 @@ def coste_directo(
                 & (g[..., 1] < z[:, 9:] + 4)
             )
         falta = np.clip(0.4 - vis / pl.w.sum(), 0, 1) / 0.4
-        sal[a : a + 3000] = (  # noqa: E203
-            c + 0.8 * (1 - hierba) + 0.8 * (1 - en.mean(1)) + 0.5 * falta
-        )
+        base = 0.8 * (1 - hierba) + 0.8 * (1 - en.mean(1)) + 0.5 * falta
+        for idx, ek in enumerate(escenas):
+            d = np.minimum(ek.dt[p[..., 1], p[..., 0]], tau) / tau
+            c = (np.where(den, d, 0) * pl.w).sum(1) / np.maximum(vis, 1e-6)
+            sal[idx][a : a + 3000] = c + base  # noqa: E203
     return sal
+
+
+def coste_directo(
+    Z: np.ndarray, pl: Plantilla, e: Escena, optica: str, tau: float
+) -> np.ndarray:
+    """Z = N×10 (cámara + largo + ancho)."""
+    return coste_directo_lote(Z, pl, [e], optica, tau)[0]
 
 
 def _distancia_a_marcas(p: np.ndarray, pols) -> np.ndarray:
@@ -245,7 +251,9 @@ def _minimizar(res, s: Solucion, nfev: int) -> Solucion:
         max_nfev=nfev,
     )
     z = z + r.x * esc
-    return Solucion(z[:8], s.optica, s.regla, float(z[8]), float(z[9]), s.coste)
+    return Solucion(
+        z[:8], s.optica, s.regla, float(z[8]), float(z[9]), s.coste, grupo=s.grupo
+    )
 
 
 def _previa(z, regla) -> np.ndarray:
@@ -424,29 +432,120 @@ def _evolucionar(e: Escena, regla, optica: str, rng) -> tuple[np.ndarray, np.nda
     return _diversas(Z, c, N_SEMILLAS, 0.35)
 
 
-def buscar(e: Escena, modalidad: str, semilla: int = 0) -> list[Solucion]:
+def _evolucionar_grupos(
+    escenas: list[Escena], regla, optica: str, rng
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Comparte el muestreo global entre grupos de color y evoluciona cada uno."""
+    pl = Plantilla(regla, 5.0)
+    w = escenas[0].w
+    Z0 = np.c_[
+        _muestra_camaras(rng, N_CAMARAS, optica, *regla.tipico, w),
+        rng.uniform(*regla.largo, N_CAMARAS),
+        rng.uniform(*regla.ancho, N_CAMARAS),
+    ]
+    tau = 0.03 * w
+    c_list = coste_directo_lote(Z0, pl, escenas, optica, tau)
+    sigma = np.array([4, 4, 1.5, 0.08, 0.05, 0.025, 0.12, 0.03, 4, 3])
+    lo = np.array(
+        [-60, -60, 1.2, -9, -0.3, -0.2, 0, -0.3, regla.largo[0], regla.ancho[0]]
+    )
+    hi = np.array([180, 130, 30, 9, 1.2, 0.2, 1e9, 0.3, regla.largo[1], regla.ancho[1]])
+    sal = []
+    for ek, ck in zip(escenas, c_list):
+        Zk, ck = _con_inverso(Z0, ck, 250, regla, ek, optica, tau)
+        for g, tau_g in enumerate((0.025 * w, 0.018 * w, 0.012 * w, 0.008 * w)):
+            P, _ = _diversas(Zk, ck, 24 if g < 2 else 14, 0.8 if g < 2 else 0.5)
+            r = rng.standard_normal((len(P), 80, 10)) * sigma * 0.6**g
+            H = P[:, None] + r * np.array([1, 1, 1, 1, 1, 1, 0, 1, 1, 1])
+            H[..., 6] = P[:, None, 6] * np.exp(r[..., 6])
+            Zk = np.clip(np.vstack([P, H.reshape(-1, 10)]), lo, hi)
+            Zk, ck = _con_inverso(
+                Zk,
+                coste_directo(Zk, pl, ek, optica, tau_g),
+                200,
+                regla,
+                ek,
+                optica,
+                tau_g,
+            )
+        sal.append(_diversas(Zk, ck, N_SEMILLAS, 0.35))
+    return sal
+
+
+def _seleccionar_con_cuota(
+    sols: list[Solucion], grupos: list[int], total: int, cuota: int
+) -> list[Solucion]:
+    if len(grupos) <= 1:
+        return sols[:total]
+    elegidos, usados = [], set()
+    for gid in grupos:
+        cnt = 0
+        for idx, s in enumerate(sols):
+            if s.grupo == gid and idx not in usados:
+                elegidos.append(s)
+                usados.add(idx)
+                cnt += 1
+                if cnt >= cuota:
+                    break
+    for idx, s in enumerate(sols):
+        if len(elegidos) >= total:
+            break
+        if idx not in usados:
+            elegidos.append(s)
+            usados.add(idx)
+    return elegidos
+
+
+def buscar(
+    e: Escena | list[Escena], modalidad: str, semilla: int = 0
+) -> list[Solucion]:
     """Soluciones refinadas, de mejor a peor."""
-    if len(e.puntos) < 60 or len(e.hierba) < 10:
+    escenas = [e] if isinstance(e, Escena) else list(e)
+    valid = [
+        (idx, ek)
+        for idx, ek in enumerate(escenas)
+        if len(ek.puntos) >= 60 and len(ek.hierba) >= 10
+    ]
+    if not valid:
         return []
+    v_idx = [p[0] for p in valid]
+    v_esc = [p[1] for p in valid]
     sol = []
     for i, regla in enumerate(modelo.REGLAMENTO[modalidad]):
         for j, optica in enumerate(camara.OPTICAS):
-            Z, c = _evolucionar(
-                e, regla, optica, np.random.default_rng(1000 * semilla + 10 * i + j)
-            )
-            for z, v in zip(Z, c):
-                sol.append(
-                    Solucion(z[:8], optica, regla, float(z[8]), float(z[9]), float(v))
-                )
+            rng = np.random.default_rng(1000 * semilla + 10 * i + j)
+            if len(v_esc) == 1:
+                Z, c = _evolucionar(v_esc[0], regla, optica, rng)
+                pares = [(v_idx[0], Z, c)]
+            else:
+                res = _evolucionar_grupos(v_esc, regla, optica, rng)
+                pares = [(v_idx[k], Z, c) for k, (Z, c) in enumerate(res)]
+            for gid, Z, c in pares:
+                for z, v in zip(Z, c):
+                    sol.append(
+                        Solucion(
+                            z[:8],
+                            optica,
+                            regla,
+                            float(z[8]),
+                            float(z[9]),
+                            float(v),
+                            grupo=gid,
+                        )
+                    )
     sol.sort(key=lambda s: s.coste)
-    for k, s in enumerate(sol[: 2 * N_SEMILLAS]):
-        s = refinar_dt(s, e, 0.008 * e.w)
-        s.coste = coste_total(s, e, 0.005 * e.w)
-        sol[k] = s
-    sol = sorted(sol[: 2 * N_SEMILLAS], key=lambda s: s.coste)
+    cand = _seleccionar_con_cuota(sol, v_idx, 2 * N_SEMILLAS, N_SEMILLAS // 2)
+    ref = []
+    for s in cand:
+        ek = escenas[s.grupo]
+        s = refinar_dt(s, ek, 0.008 * ek.w)
+        s.coste = coste_total(s, ek, 0.005 * ek.w)
+        ref.append(s)
+    ref.sort(key=lambda s: s.coste)
     fin = []
-    for s in sol[:5]:
-        s = refinar_crestas(s, e)
-        s.coste = coste_total(s, e, 0.005 * e.w)
+    for s in _seleccionar_con_cuota(ref, v_idx, 5, 1):
+        ek = escenas[s.grupo]
+        s = refinar_crestas(s, ek)
+        s.coste = coste_total(s, ek, 0.005 * ek.w)
         fin.append(s)
     return sorted(fin, key=lambda s: s.coste)
