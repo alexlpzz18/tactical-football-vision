@@ -1,0 +1,452 @@
+"""Búsqueda de la cámara: miles de cámaras plausibles → las mejores y distintas → ajuste a las
+rayas.
+"""
+
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+from scipy.optimize import least_squares
+
+from src.homografia_auto import camara, modelo
+
+# Cuánto pesa cada marca al buscar: el círculo y las áreas fijan la escala; banda y fondo, no.
+PESO = {
+    "circulo": 1.5,
+    "area": 1.3,
+    "arco": 1.0,
+    "chica": 0.7,
+    "medio": 1.2,
+    "banda": 1.0,
+    "fondo": 1.0,
+}
+N_CAMARAS = 40_000  # por óptica y variante de reglamento
+N_SEMILLAS = 8
+
+
+@dataclass
+class Escena:
+    """Lo que hace falta de la imagen, calculado una vez."""
+
+    resp: np.ndarray  # respuesta de raya suavizada
+    dt: np.ndarray  # distancia (px) a la raya detectada más cercana
+    cesped: np.ndarray
+    puntos: np.ndarray  # M×2 píxeles de raya (submuestreados)
+    hierba: np.ndarray  # K×2 píxeles de césped repartidos
+    w: int
+    h: int
+
+
+@dataclass
+class Solucion:
+    q: np.ndarray
+    optica: str
+    regla: modelo.Reglamento
+    largo: float
+    ancho: float
+    coste: float
+    detalle: dict = field(default_factory=dict)
+
+
+def escena(resp: np.ndarray, rayas: np.ndarray, cesped: np.ndarray) -> Escena:
+    ys, xs = np.nonzero(rayas)
+    paso = max(1, len(xs) // 1500)
+    h, w = rayas.shape
+    dt = cv2.distanceTransform((rayas == 0).astype(np.uint8), cv2.DIST_L2, 5)
+    g = np.stack(
+        np.meshgrid(np.linspace(0.02, 0.98, 24) * w, np.linspace(0.02, 0.98, 20) * h),
+        -1,
+    ).reshape(-1, 2)
+    g = g[cesped[g[:, 1].astype(int), g[:, 0].astype(int)] > 0]
+    return Escena(
+        cv2.GaussianBlur(resp, (0, 0), 0.8),
+        dt,
+        cesped,
+        np.c_[xs, ys][::paso].astype(float),
+        g,
+        w,
+        h,
+    )
+
+
+def _muestra_camaras(
+    rng, n: int, optica: str, largo: float, ancho: float, w: int
+) -> np.ndarray:
+    """Cámaras fuera del campo, en media vuelta (la otra media es la misma imagen por simetría)."""
+    u = rng.random((n, 8))
+    dist = 0.5 + 24 * u[:, 0] ** 1.5
+    banda = u[:, 1] < (0.65 if optica == "plana" else 0.95)
+    s = (u[:, 1] / 0.65) % 1.0
+    X = np.where(banda, (-0.1 + 1.2 * s) * largo, -dist)
+    Y = np.where(banda, -dist, (-0.1 + 1.2 * s) * ancho)
+    alt = 1.6 * (16.0 / 1.6) ** u[:, 2]
+    tx, ty = u[:, 3] * largo, u[:, 4] * ancho
+    if optica == "cilindrica":  # el panorama encuadra el campo entero
+        tx, ty = largo / 2 + (u[:, 3] - 0.5) * 0.3 * largo, ancho / 2 + 0 * ty
+        f = w / (1.7 + 1.5 * u[:, 5])
+    else:
+        f = w * 0.45 * (2.2 / 0.45) ** u[:, 5]
+    cab = -0.05 + 0.5 * u[:, 6] ** 1.5
+    giro = 0.05 * rng.standard_normal(n)
+    return np.c_[X, Y, alt, np.arctan2(ty - Y, tx - X), cab, giro, f, np.zeros(n)]
+
+
+class Plantilla:
+    """Puntos de las marcas como función lineal de (largo, ancho): evalúa miles de cámaras de
+    golpe.
+    """
+
+    def __init__(self, regla: modelo.Reglamento, paso: float):
+        l0, a0 = regla.tipico
+        base = modelo.marcas(regla, l0, a0)
+        masl, masa = modelo.marcas(regla, l0 + 1, a0), modelo.marcas(regla, l0, a0 + 1)
+        P, DL, DA, W = [], [], [], []
+        for k, pol in base.items():
+            t = np.linspace(0, 1, len(modelo.muestrear(pol, paso)))
+            p = _por_parametro(pol, t)
+            P.append(p)
+            DL.append(_por_parametro(masl[k], t) - p)
+            DA.append(_por_parametro(masa[k], t) - p)
+            W.append(np.full(len(t), PESO.get(k.split("_")[0], 0.8) / np.sqrt(len(t))))
+        self.p, self.dl, self.da = np.vstack(P), np.vstack(DL), np.vstack(DA)
+        self.w, self.l0, self.a0 = np.concatenate(W), l0, a0
+
+    def puntos(self, dims: np.ndarray) -> np.ndarray:
+        return (
+            self.p
+            + (dims[:, 0] - self.l0)[:, None, None] * self.dl
+            + (dims[:, 1] - self.a0)[:, None, None] * self.da
+        )
+
+
+def _dentro(p, e: Escena):
+    with np.errstate(invalid="ignore"):
+        d = (
+            (p[..., 0] >= 0)
+            & (p[..., 0] < e.w - 1)
+            & (p[..., 1] >= 0)
+            & (p[..., 1] < e.h - 1)
+        )
+    return d, np.where(d[..., None], p, 0).astype(np.int32)
+
+
+_U = np.stack(
+    np.meshgrid(np.linspace(0.03, 0.97, 9), np.linspace(0.04, 0.96, 6)), -1
+).reshape(-1, 2)
+
+
+def coste_directo(
+    Z: np.ndarray, pl: Plantilla, e: Escena, optica: str, tau: float
+) -> np.ndarray:
+    """Z = N×10 (cámara + largo + ancho). Suma de:
+    - modelo visible que NO cae sobre una raya;
+    - campo proyectado que NO cae en césped;
+    - césped de la imagen que NO cae en el campo (evita campos encogidos o aplastados);
+    - muy poco modelo a la vista."""
+    sal = np.empty(len(Z))
+    for a in range(0, len(Z), 3000):
+        z = Z[a : a + 3000]  # noqa: E203
+        den, p = _dentro(
+            camara.proyectar(z[:, :8], pl.puntos(z[:, 8:]), optica, e.w, e.h), e
+        )
+        d = np.minimum(e.dt[p[..., 1], p[..., 0]], tau) / tau
+        vis = (den * pl.w).sum(1)
+        c = (np.where(den, d, 0) * pl.w).sum(1) / np.maximum(vis, 1e-6)
+        dm, m = _dentro(
+            camara.proyectar(z[:, :8], _U * z[:, None, 8:], optica, e.w, e.h), e
+        )
+        hierba = ((e.cesped[m[..., 1], m[..., 0]] > 0) & dm).sum(1) / np.maximum(
+            dm.sum(1), 1
+        )
+        g = camara.a_suelo_lote(z[:, :8], e.hierba, optica, e.w, e.h)
+        with np.errstate(invalid="ignore"):
+            en = (
+                (g[..., 0] > -4)
+                & (g[..., 0] < z[:, 8:9] + 4)
+                & (g[..., 1] > -4)
+                & (g[..., 1] < z[:, 9:] + 4)
+            )
+        falta = np.clip(0.4 - vis / pl.w.sum(), 0, 1) / 0.4
+        sal[a : a + 3000] = (  # noqa: E203
+            c + 0.8 * (1 - hierba) + 0.8 * (1 - en.mean(1)) + 0.5 * falta
+        )
+    return sal
+
+
+def _distancia_a_marcas(p: np.ndarray, pols) -> np.ndarray:
+    """Distancia (m) de cada punto del suelo a la marca más cercana."""
+    A = np.vstack([x[:-1] for x in pols])
+    B = np.vstack([x[1:] for x in pols])
+    d = B - A
+    t = np.clip(((p[:, None] - A) * d).sum(2) / (d**2).sum(1), 0, 1)
+    return np.linalg.norm(p[:, None] - (A + t[..., None] * d), axis=2).min(1)
+
+
+def coste_inverso(q, pols, e: Escena, optica: str, tau: float, salto: int = 1) -> float:
+    """Fracción de la raya detectada que el modelo no explica."""
+    px = e.puntos[::salto]
+    g = camara.a_suelo(q, px, optica, e.w, e.h)
+    g2 = camara.a_suelo(q, px + [0, 1.0], optica, e.w, e.h)
+    g3 = camara.a_suelo(q, px + [1.0, 0], optica, e.w, e.h)
+    ok = np.isfinite(g).all(1) & np.isfinite(g2).all(1) & np.isfinite(g3).all(1)
+    if ok.sum() < 30:
+        return 1.0
+    mpp = np.maximum(np.linalg.norm(g2 - g, axis=1), np.linalg.norm(g3 - g, axis=1))
+    d = np.full(len(g), 1.0)
+    d[ok] = np.minimum(
+        _distancia_a_marcas(g[ok], pols) / np.maximum(mpp[ok], 0.02) / tau, 1.0
+    )
+    return float(d.mean())
+
+
+def coste_total(s: Solucion, e: Escena, tau: float) -> float:
+    z = np.r_[s.q, s.largo, s.ancho]
+    c = coste_directo(z[None], Plantilla(s.regla, 1.5), e, s.optica, tau)[0]
+    pols = list(modelo.marcas(s.regla, s.largo, s.ancho).values())
+    return float(c + coste_inverso(s.q, pols, e, s.optica, tau))
+
+
+ESCALA = np.array([2, 2, 0.6, 0.03, 0.03, 0.02, 0, 0.03, 2.0, 1.5])
+
+
+def _limites(q, regla, optica):
+    lo = np.array(
+        [
+            -80,
+            -80,
+            1.0,
+            -9,
+            -0.5,
+            -0.3,
+            q[6] * 0.4,
+            -0.35,
+            regla.largo[0],
+            regla.ancho[0],
+        ]
+    )
+    hi = np.array(
+        [200, 160, 40.0, 9, 1.3, 0.3, q[6] * 2.5, 0.35, regla.largo[1], regla.ancho[1]]
+    )
+    return lo, hi
+
+
+def _minimizar(res, s: Solucion, nfev: int) -> Solucion:
+    z = np.r_[s.q, s.largo, s.ancho]
+    esc = ESCALA.copy()
+    esc[6] = 0.04 * s.q[6]
+    lo, hi = _limites(s.q, s.regla, s.optica)
+    z = np.clip(z, lo + 1e-6, hi - 1e-6)
+    r = least_squares(
+        lambda d: res(z + d * esc),
+        np.zeros(10),
+        bounds=((lo - z) / esc, (hi - z) / esc),
+        loss="soft_l1",
+        f_scale=1.0,
+        max_nfev=nfev,
+    )
+    z = z + r.x * esc
+    return Solucion(z[:8], s.optica, s.regla, float(z[8]), float(z[9]), s.coste)
+
+
+def _previa(z, regla) -> np.ndarray:
+    """Tirón suave hacia lo normal: poca distorsión, poco giro y medidas típicas."""
+    return np.array(
+        [
+            z[7] / 0.1,
+            z[5] / 0.08,
+            (z[8] - regla.tipico[0]) / 8,
+            (z[9] - regla.tipico[1]) / 6,
+        ]
+    )
+
+
+def refinar_dt(s: Solucion, e: Escena, tau: float, nfev: int = 12) -> Solucion:
+    """Ajuste grueso contra el mapa de distancias."""
+    dt = cv2.GaussianBlur(np.minimum(e.dt, tau).astype(np.float32), (0, 0), 1.0)
+    t = {
+        k: len(modelo.muestrear(v, 3.0))
+        for k, v in modelo.marcas(s.regla, s.largo, s.ancho).items()
+    }
+
+    def res(z):
+        sal = []
+        for k, pol in modelo.marcas(s.regla, z[8], z[9]).items():
+            p = camara.proyectar(
+                z[:8], _por_parametro(pol, np.linspace(0, 1, t[k])), s.optica, e.w, e.h
+            )
+            p = np.nan_to_num(p, nan=-9.0)
+            v = cv2.remap(
+                dt,
+                p[None, :, 0].astype(np.float32),
+                p[None, :, 1].astype(np.float32),
+                cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=float(tau) * 0.6,
+            )
+            sal.append(v[0] * PESO.get(k.split("_")[0], 0.8) / np.sqrt(t[k] / 8))
+        return np.r_[np.concatenate(sal), _previa(z, s.regla)]
+
+    return _minimizar(res, s, nfev)
+
+
+def _por_parametro(pol: np.ndarray, t: np.ndarray) -> np.ndarray:
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(pol, axis=0).T))]
+    d /= d[-1]
+    return np.c_[np.interp(t, d, pol[:, 0]), np.interp(t, d, pol[:, 1])]
+
+
+def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
+    """Por marca: (parámetro, píxel del modelo, cresta más fuerte en la normal, normal, ¿hay
+    raya?).
+    """
+    sal = {}
+    s_ = np.arange(-radio, radio + 0.01, 0.5)
+    for k, pol in modelo.marcas(s.regla, s.largo, s.ancho).items():
+        t = np.linspace(0, 1, n)
+        p = camara.proyectar(s.q, _por_parametro(pol, t), s.optica, e.w, e.h)
+        with np.errstate(invalid="ignore"):
+            den = (
+                np.isfinite(p).all(1)
+                & (p[:, 0] > 3)
+                & (p[:, 0] < e.w - 4)
+                & (p[:, 1] > 3)
+                & (p[:, 1] < e.h - 4)
+            )
+        if den.sum() < 4:
+            continue
+        t, p = t[den], p[den]
+        g = np.gradient(p, axis=0)
+        nn = np.c_[-g[:, 1], g[:, 0]] / (np.linalg.norm(g, axis=1)[:, None] + 1e-9)
+        q = (p[:, None] + s_[None, :, None] * nn[:, None]).astype(np.float32)
+        v = cv2.remap(e.resp, q[..., 0], q[..., 1], cv2.INTER_LINEAR)
+        j = v.argmax(1)
+        hay = (v.max(1) > 5) & (j > 0) & (j < len(s_) - 1)
+        c = p + s_[j][:, None] * nn
+        # la cresta tiene que ser una raya detectada, no una mota de césped
+        ci = np.clip(c.astype(int), 0, [e.w - 1, e.h - 1])
+        hay &= e.dt[ci[:, 1], ci[:, 0]] < 3
+        sal[k] = (t, p, c, nn, hay)
+    return sal
+
+
+def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion:
+    """Ajuste fino: cada marca a su cresta más cercana, medido en la normal."""
+    for r in radios:
+        obs = [
+            (k, t[h], c[h], n[h])
+            for k, (t, _p, c, n, h) in enganchar(s, e, r).items()
+            if h.sum() >= 5
+        ]
+        if sum(len(o[1]) for o in obs) < 40:
+            return s
+
+        def res(z):
+            m = modelo.marcas(s.regla, z[8], z[9])
+            sal = []
+            for k, t, c, n in obs:
+                p = camara.proyectar(z[:8], _por_parametro(m[k], t), s.optica, e.w, e.h)
+                sal.append(
+                    np.nan_to_num(((p - c) * n).sum(1), nan=50.0) / np.sqrt(len(t) / 15)
+                )
+            return np.r_[np.concatenate(sal), 0.5 * _previa(z, s.regla)]
+
+        s = _minimizar(res, s, 20)
+    return s
+
+
+def _con_inverso(Z, c, n, regla, e, optica, tau):
+    """Los n mejores por coste directo, reordenados con el coste inverso (más caro)."""
+    i = np.argsort(c, kind="stable")[:n]
+    salto = max(1, len(e.puntos) // 250)
+    c2 = np.array(
+        [
+            c[k]
+            + coste_inverso(
+                Z[k, :8],
+                list(modelo.marcas(regla, *Z[k, 8:]).values()),
+                e,
+                optica,
+                tau,
+                salto,
+            )
+            for k in i
+        ]
+    )
+    o = np.argsort(c2, kind="stable")
+    return Z[i][o], c2[o]
+
+
+def _firma(z):
+    return np.r_[z[:2] / 8, z[2] / 3, z[3:5] / 0.12, np.log(z[6]) / 0.2]
+
+
+def _diversas(Z, c, n, sep=1.0):
+    """Las n mejores que no sean copias del mismo valle."""
+    sal, firmas = [], []
+    for k in range(len(Z)):
+        f = _firma(Z[k])
+        if all(np.abs(f - g).max() > sep for g in firmas):
+            sal.append(k)
+            firmas.append(f)
+            if len(sal) == n:
+                break
+    return Z[sal], c[sal]
+
+
+def _evolucionar(e: Escena, regla, optica: str, rng) -> tuple[np.ndarray, np.ndarray]:
+    """Muestreo global y cuatro generaciones alrededor de las mejores, cada vez más cerca y más
+    exigentes.
+    """
+    pl = Plantilla(regla, 5.0)
+    Z = np.c_[
+        _muestra_camaras(rng, N_CAMARAS, optica, *regla.tipico, e.w),
+        rng.uniform(*regla.largo, N_CAMARAS),
+        rng.uniform(*regla.ancho, N_CAMARAS),
+    ]
+    tau = 0.03 * e.w
+    Z, c = _con_inverso(
+        Z, coste_directo(Z, pl, e, optica, tau), 400, regla, e, optica, tau
+    )
+    sigma = np.array([4, 4, 1.5, 0.08, 0.05, 0.025, 0.12, 0.03, 4, 3])
+    lo = np.array(
+        [-60, -60, 1.2, -9, -0.3, -0.2, 0, -0.3, regla.largo[0], regla.ancho[0]]
+    )
+    hi = np.array([180, 130, 30, 9, 1.2, 0.2, 1e9, 0.3, regla.largo[1], regla.ancho[1]])
+    for g, tau in enumerate((0.025 * e.w, 0.018 * e.w, 0.012 * e.w, 0.008 * e.w)):
+        P, _ = _diversas(Z, c, 40 if g < 2 else 24, 0.8 if g < 2 else 0.5)
+        r = rng.standard_normal((len(P), 100, 10)) * sigma * 0.6**g
+        H = P[:, None] + r * np.array([1, 1, 1, 1, 1, 1, 0, 1, 1, 1])
+        H[..., 6] = P[:, None, 6] * np.exp(r[..., 6])
+        Z = np.clip(np.vstack([P, H.reshape(-1, 10)]), lo, hi)
+        Z, c = _con_inverso(
+            Z, coste_directo(Z, pl, e, optica, tau), 400, regla, e, optica, tau
+        )
+    return _diversas(Z, c, N_SEMILLAS, 0.35)
+
+
+def buscar(e: Escena, modalidad: str, semilla: int = 0) -> list[Solucion]:
+    """Soluciones refinadas, de mejor a peor."""
+    if len(e.puntos) < 60 or len(e.hierba) < 10:
+        return []
+    sol = []
+    for i, regla in enumerate(modelo.REGLAMENTO[modalidad]):
+        for j, optica in enumerate(camara.OPTICAS):
+            Z, c = _evolucionar(
+                e, regla, optica, np.random.default_rng(1000 * semilla + 10 * i + j)
+            )
+            for z, v in zip(Z, c):
+                sol.append(
+                    Solucion(z[:8], optica, regla, float(z[8]), float(z[9]), float(v))
+                )
+    sol.sort(key=lambda s: s.coste)
+    for k, s in enumerate(sol[: 2 * N_SEMILLAS]):
+        s = refinar_dt(s, e, 0.008 * e.w)
+        s.coste = coste_total(s, e, 0.005 * e.w)
+        sol[k] = s
+    sol = sorted(sol[: 2 * N_SEMILLAS], key=lambda s: s.coste)
+    fin = []
+    for s in sol[:5]:
+        s = refinar_crestas(s, e)
+        s.coste = coste_total(s, e, 0.005 * e.w)
+        fin.append(s)
+    return sorted(fin, key=lambda s: s.coste)
