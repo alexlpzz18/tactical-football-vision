@@ -220,6 +220,10 @@ agregacion:
     # caían a «otro» jugadores reales (Eval A 497 -> 499, mini-GT A 96,4 -> 96,8 %, B igual).
     conf_caida_rel: 0.50
     conf_caida_max: 0.36
+    # 13-dic: excepción, jugador medio tapado: hay otra detección a <= 1,5 m y su caja cruda no
+    # pisa ninguna (IoU <= 0,10). Mancha suelta (sin vecino) y duplicado (pisa) siguen a 'otro'.
+    conf_caida_vecino_m: 1.5
+    conf_caida_iou_max: 0.10
     # Alto de cada caja / alto esperado en ese punto, al CSV: la pizarra no pinta < 0,55 (trozos).
     alto_relativo: true
     secuencia:

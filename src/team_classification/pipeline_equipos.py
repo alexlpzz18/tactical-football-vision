@@ -21,7 +21,7 @@ from src.team_classification.color_classifier import (
 )
 from src.campo_modelo import MODELO_F11, EjeProfundidad, cargar_modelo
 from src.team_classification.arbitro import identificar_arbitros, un_solo_arbitro
-from src.team_classification.oclusion import color_medio_limpio
+from src.team_classification.oclusion import _iou, color_medio_limpio
 from src.team_classification.porteros import (
     ReglaPorteros,
     ReglaPorteroUltimoHombre,
@@ -700,8 +700,12 @@ def etiquetar_por_observacion(
     etiquetas_externas: dict | None = None,
     alturas: dict | None = None,
     confianzas: dict | None = None,
+    cajas_crudas: dict | None = None,
 ) -> dict[tuple[int, int], str]:
     """{(id_identidad, frame_idx): etiqueta} decidida por VENTANA de color.
+
+    `cajas_crudas` ({(frame, det): (mx, my, x1, y1, x2, y2, conf)}, SIN suavizar) alimenta la
+    excepción `conf_caida_vecino_m` de la caída de confianza; sin él, esa excepción no hace nada.
 
     `confianzas` ({(frame, det): confianza del detector}) alimenta la regla
     `portero_conf_min` (ver más abajo); sin él, esa regla no hace nada.
@@ -1192,6 +1196,25 @@ def etiquetar_por_observacion(
     # mediana): quien siempre se ve mal (jugador lejano) no se toca. 0 = apagado.
     caida_rel = float(cfg.get("conf_caida_rel", 0.0))
     caida_max = float(cfg.get("conf_caida_max", 0.0))
+    # EXCEPCIÓN (flags `conf_caida_vecino_m` y `conf_caida_iou_max`, 0 = apagada): la confianza
+    # también se hunde cuando un jugador real queda medio tapado por un compañero. Se le deja en
+    # su equipo si hay otra detección con el pie a <= vecino_m m y su caja CRUDA no pisa ninguna
+    # otra (IoU <= iou_max). Una mancha suelta no tiene vecino; un duplicado pisa la caja de la
+    # persona a la que copia. Cajas crudas: las suavizadas se solapan en los cruces.
+    vecino_m = float(cfg.get("conf_caida_vecino_m", 0.0))
+    iou_max = float(cfg.get("conf_caida_iou_max", 0.0))
+    cajas_por_frame: dict[int, list[tuple[int, tuple]]] = {}
+    for (f_c, j_c), d_c in (cajas_crudas or {}).items():
+        cajas_por_frame.setdefault(int(f_c), []).append((int(j_c), d_c))
+
+    def _tapado_sin_duplicar(frame: int, det: int) -> bool:
+        if vecino_m <= 0 or (frame, det) not in (cajas_crudas or {}):
+            return False
+        d = cajas_crudas[(frame, det)]
+        otras = [o for k, o in cajas_por_frame.get(frame, []) if k != det]
+        cerca = any(np.hypot(d[0] - o[0], d[1] - o[1]) <= vecino_m for o in otras)
+        return cerca and all(_iou(d[2:6], o[2:6]) <= iou_max for o in otras)
+
     if caida_rel > 0 and confianzas:
         for id_identidad, identidad in enumerate(identidades, start=1):
             obs = [(int(p[0]), int(p[1])) for t in identidad for p in t.det_idxs]
@@ -1199,8 +1222,8 @@ def etiquetar_por_observacion(
             if not confs:
                 continue
             limite = min(caida_max, caida_rel * float(np.median(list(confs.values()))))
-            for (frame, _), c in confs.items():
-                if c < limite:
+            for (frame, det), c in confs.items():
+                if c < limite and not _tapado_sin_duplicar(frame, det):
                     salida[(id_identidad, frame)] = "otro"
     if requiere:
         logger.info(

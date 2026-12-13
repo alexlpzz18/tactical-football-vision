@@ -1296,6 +1296,12 @@ def procesar_desde_cache(cfg: dict) -> pd.DataFrame:
                     for e in cache_suavizado
                     for j, d in enumerate(e["dets"])
                 },
+                # cajas SIN suavizar: excepción `conf_caida_vecino_m` (apagada por defecto)
+                cajas_crudas={
+                    (e["frame_idx"], j): tuple(d)
+                    for e in datos["cache"]
+                    for j, d in enumerate(e["dets"])
+                },
             )
             if clasificador is not None
             else {}
