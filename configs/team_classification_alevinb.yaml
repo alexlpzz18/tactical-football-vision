@@ -229,7 +229,7 @@ agregacion:
       # contaminadas por el rival; 3,0 pide una racha algo más larga antes de cambiar.
       # 5-dic: 3,0 -> 3,5 (alevín A sin SigLIP: cambios A<->B 26,7 -> 25,7/min, color 27,0 -> 26,1,
       # mini-GT 85,5 % igual, >11 A·B 25,1·13,4).
-      coste_cambio: 7.5 # sube umbral Viterbi para reducir cambios A↔B cortos (<2s) en alevín A/B
+      coste_cambio: 6.5 # sube umbral Viterbi para reducir cambios A↔B cortos (<2s) en alevín A/B
       partir_identidad: true
       # 13-dic: el coste de cambiar de equipo decae con el hueco de tiempo (tau, def. 0,5 s).
       # Tras un hueco la pista suele ser OTRA persona: 0,35 abarata ese cambio. Eval A 499 -> 500
