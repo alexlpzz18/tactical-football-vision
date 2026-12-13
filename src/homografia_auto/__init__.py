@@ -57,19 +57,14 @@ def calibrar(entrada, modalidad: str, png: str | Path | None = None) -> Calibrac
     )
     cesped = lineas.mascara_cesped(img)
     rayas, resp = lineas.rayas(img, cesped)
-    grupos = lineas.agrupar_rayas(img, rayas, resp, cesped)
-    escenas = [ajuste.escena(resp, g, cesped) for g in grupos]
-    sols = ajuste.buscar(escenas, modalidad)
+    e = ajuste.escena(resp, rayas, cesped)
+    sols = ajuste.buscar(e, modalidad)
     s = sols[0] if sols else None
-    e = escenas[s.grupo] if s is not None else escenas[0]
-    rayas_vis = grupos[s.grupo] if s is not None else rayas
     med = confianza.medir(sols, e) if sols else {}
     conf = confianza.probabilidad(med) if sols else 0.0
     if png is not None:
         Path(png).parent.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(
-            str(png), depuracion.dibujar(img, rayas_vis, cesped, s, med, conf, e, rayas)
-        )
+        cv2.imwrite(str(png), depuracion.dibujar(img, rayas, cesped, s, med, conf, e))
     if s is None:
         return Calibracion(None, None, None, 0.0, tamano=(w0, h0))
     q = s.q.copy()
