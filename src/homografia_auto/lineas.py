@@ -9,13 +9,21 @@ def mascara_cesped(img: np.ndarray) -> np.ndarray:
     h, w = img.shape[:2]
     hsv = cv2.cvtColor(cv2.GaussianBlur(img, (0, 0), 3), cv2.COLOR_BGR2HSV)
     H, S, V = cv2.split(hsv)
-    verde = (H > 28) & (H < 95) & (S > 30) & (V > 25)
-    zona = verde.copy()
+    # El tono se busca con una saturación mínima muy baja; el umbral de saturación del césped
+    # sale después de la propia imagen: un césped apagado (niebla, contraluz, cámara barata)
+    # puede tener S ≈ 20-25 y con un 30 fijo la máscara se queda en un trozo del campo.
+    tenue = (H > 28) & (H < 95) & (S > 10) & (V > 25)
+    zona = tenue.copy()
     zona[: int(0.35 * h)] = False
     if zona.sum() < 0.03 * h * w:
         return np.zeros((h, w), np.uint8)
-    hist = np.convolve(np.bincount(H[zona], minlength=180), np.ones(7), "same")
+    # el tono, con los píxeles bien saturados si bastan (los apagados lo desplazan)
+    fuerte = zona & (S > 30)
+    base = fuerte if fuerte.sum() >= 0.03 * h * w else zona
+    hist = np.convolve(np.bincount(H[base], minlength=180), np.ones(7), "same")
     tono = int(np.argmax(hist))
+    s_med = float(np.median(S[zona & (np.abs(H.astype(int) - tono) <= 16)]))
+    verde = tenue & (S > min(30.0, 0.55 * s_med))
     m = (verde & (np.abs(H.astype(int) - tono) <= 16)).astype(np.uint8)
     k = max(3, w // 640) | 1
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
