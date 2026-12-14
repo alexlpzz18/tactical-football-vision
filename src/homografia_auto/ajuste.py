@@ -401,7 +401,7 @@ def coste_total(s: Solucion, e: Escena, tau: float) -> float:
 ESCALA = np.array([2, 2, 0.6, 0.03, 0.03, 0.02, 0, 0.03, 0.02, 2.0, 1.5, 1.5, 1.0])
 
 
-def _limites(q, regla, optica):
+def _limites(q, regla, optica, w: int | None = None):
     aw_lo, aw_hi = (
         regla.rango_area[0]
         if regla.rango_area
@@ -412,6 +412,12 @@ def _limites(q, regla, optica):
         if regla.rango_area
         else (regla.area[1] - 1, regla.area[1] + 1)
     )
+    f_hi = (
+        min(q[6] * 2.5, 0.70 * w)
+        if optica == "cilindrica" and w is not None
+        else q[6] * 2.5
+    )
+    f_lo = min(q[6] * 0.4, 0.5 * f_hi)
     lo = np.array(
         [
             -80,
@@ -420,7 +426,7 @@ def _limites(q, regla, optica):
             -9,
             -0.5,
             -0.3,
-            q[6] * 0.4,
+            f_lo,
             -0.35,
             -0.35,
             regla.largo[0],
@@ -437,7 +443,7 @@ def _limites(q, regla, optica):
             9,
             1.3,
             0.3,
-            q[6] * 2.5,
+            f_hi,
             0.35,
             0.35,
             regla.largo[1],
@@ -449,12 +455,14 @@ def _limites(q, regla, optica):
     return lo, hi
 
 
-def _minimizar(res, s: Solucion, nfev: int) -> Solucion:
+def _minimizar(
+    res, s: Solucion, nfev: int, w: int | None = None, loss: str = "soft_l1"
+) -> Solucion:
     q9 = np.r_[s.q, 0.0] if len(s.q) == 8 else s.q.copy()
     z = np.r_[q9, s.largo, s.ancho, s.regla.area[0], s.regla.area[1]]
     esc = ESCALA.copy()
     esc[6] = 0.04 * s.q[6]
-    lo, hi = _limites(s.q, s.regla, s.optica)
+    lo, hi = _limites(s.q, s.regla, s.optica, w)
     z = np.clip(z, lo + 1e-6, hi - 1e-6)
     idx_list = [0, 1, 2, 3, 4, 5, 6, 7]
     if s.optica == "cilindrica":
@@ -475,7 +483,7 @@ def _minimizar(res, s: Solucion, nfev: int) -> Solucion:
         f,
         np.zeros(len(idx)),
         bounds=((lo[idx] - z[idx]) / esc[idx], (hi[idx] - z[idx]) / esc[idx]),
-        loss="soft_l1",
+        loss=loss,
         f_scale=1.0,
         max_nfev=nfev,
     )
@@ -545,7 +553,7 @@ def refinar_dt(s: Solucion, e: Escena, tau: float, nfev: int = 25) -> Solucion:
         v = _interpolar(dt, p[:, 0], p[:, 1], float(tau))
         return np.r_[v * pesos, _previa(z, s.regla, s.optica)]
 
-    return _minimizar(res, s, nfev)
+    return _minimizar(res, s, nfev, w=e.w)
 
 
 def _por_parametro(pol: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -554,13 +562,13 @@ def _por_parametro(pol: np.ndarray, t: np.ndarray) -> np.ndarray:
     return np.c_[np.interp(t, d, pol[:, 0]), np.interp(t, d, pol[:, 1])]
 
 
-def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
+def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80, alinear: bool = False):
     """Por marca: (parámetro, píxel del modelo, cresta más fuerte en la normal, normal, ¿hay
     raya?).
     """
     sal = {}
     s_ = np.arange(-radio, radio + 0.01, 0.5)
-    w_s = np.exp(-0.5 * (s_ / (0.65 * max(radio, 1.0))) ** 2)
+    w_s = np.exp(-0.5 * (s_ / (0.45 * max(radio, 1.0))) ** 2)
     for k, pol in modelo.marcas(
         s.regla, s.largo, s.ancho, incluir_opcionales=False
     ).items():
@@ -584,7 +592,7 @@ def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
         dq = cv2.remap(e.dt, q[..., 0], q[..., 1], cv2.INTER_LINEAR)
         pico = np.zeros_like(v, dtype=bool)
         pico[:, 1:-1] = (v[:, 1:-1] >= v[:, :-2]) & (v[:, 1:-1] >= v[:, 2:])
-        cand = np.where(pico & (dq < 2.5), v * w_s, -1.0)
+        cand = np.where(pico & (dq < 2.5), np.log1p(np.maximum(v, 0.0)) * w_s, -1.0)
         j = cand.argmax(1)
         rows = np.arange(len(j))
         v0 = v[rows, j]
@@ -599,56 +607,139 @@ def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
         c = p + desp[:, None] * nn
         ci = np.clip(np.round(c).astype(int), 0, [e.w - 1, e.h - 1])
         hay &= e.dt[ci[:, 1], ci[:, 0]] < 3
+        if alinear and hay.any():
+            tg = np.c_[nn[:, 1], -nn[:, 0]]
+            cp = (c + 3.0 * tg).astype(np.float32)
+            cm = (c - 3.0 * tg).astype(np.float32)
+            dp = cv2.remap(
+                e.dt,
+                cp[:, 0:1],
+                cp[:, 1:2],
+                cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=99.0,
+            )[:, 0]
+            dm = cv2.remap(
+                e.dt,
+                cm[:, 0:1],
+                cm[:, 1:2],
+                cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=99.0,
+            )[:, 0]
+            hay &= np.minimum(dp, dm) < 2.0
         sal[k] = (t, p, c, nn, hay)
     return sal
+
+
+def _base_crestas(obs_cruda: dict, s: Solucion):
+    """Base lineal exacta de los puntos enganchados respecto a (L, W[, aw, ad])."""
+    l0, a0 = s.regla.tipico
+    aw0, ad0 = s.regla.area
+    tiene_area = s.regla.rango_area is not None
+    cur = modelo.marcas(s.regla, s.largo, s.ancho, incluir_opcionales=False)
+    base = modelo.marcas(s.regla, l0, a0, incluir_opcionales=False)
+    masl = modelo.marcas(s.regla, l0 + 1, a0, incluir_opcionales=False)
+    masa = modelo.marcas(s.regla, l0, a0 + 1, incluir_opcionales=False)
+    if tiene_area:
+        masaw = modelo.marcas(
+            replace(s.regla, area=(aw0 + 1, ad0)), l0, a0, incluir_opcionales=False
+        )
+        masad = modelo.marcas(
+            replace(s.regla, area=(aw0, ad0 + 1)), l0, a0, incluir_opcionales=False
+        )
+    P0, DL, DA, DAW, DAD, C, N, W = [], [], [], [], [], [], [], []
+    for k, (t, _p, c, n, h) in obs_cruda.items():
+        if h.sum() < 5:
+            continue
+        th, ch, nh = t[h], c[h], n[h]
+        pol_s = cur[k]
+        if len(pol_s) <= 5:
+            d = np.r_[0.0, np.cumsum(np.hypot(*np.diff(pol_s, axis=0).T))]
+            dn = d / d[-1]
+            if len(dn) > 2:
+                keep = np.abs(th[:, None] - dn[1:-1][None]).min(1) >= 0.04
+                th, ch, nh = th[keep], ch[keep], nh[keep]
+            if len(th) < 5:
+                continue
+            seg = np.clip(np.searchsorted(dn, th, side="right") - 1, 0, len(pol_s) - 2)
+            u = np.clip((th - dn[seg]) / np.maximum(dn[seg + 1] - dn[seg], 1e-9), 0, 1)[
+                :, None
+            ]
+            ev = lambda m: (1.0 - u) * m[seg] + u * m[seg + 1]  # noqa: E731
+            p0 = ev(base[k])
+            dl = ev(masl[k]) - p0
+            da = ev(masa[k]) - p0
+            if tiene_area:
+                daw = ev(masaw[k]) - p0
+                dad = ev(masad[k]) - p0
+        else:
+            p0 = _por_parametro(base[k], th)
+            dl = _por_parametro(masl[k], th) - p0
+            da = _por_parametro(masa[k], th) - p0
+            if tiene_area:
+                daw = np.zeros_like(p0)
+                dad = np.zeros_like(p0)
+        P0.append(p0)
+        DL.append(dl)
+        DA.append(da)
+        if tiene_area:
+            DAW.append(daw)
+            DAD.append(dad)
+        C.append(ch)
+        N.append(nh)
+        peso = PESO.get(modelo.tipo_marca(k), 0.8) / np.sqrt(len(th) / 15)
+        W.append(np.full(len(th), peso))
+    if not P0:
+        return None
+    n_obs = sum(len(x) for x in W)
+    if n_obs < 40:
+        return None
+    return (
+        np.vstack(P0),
+        np.vstack(DL),
+        np.vstack(DA),
+        np.vstack(DAW) if tiene_area else None,
+        np.vstack(DAD) if tiene_area else None,
+        np.vstack(C),
+        np.vstack(N),
+        np.concatenate(W),
+        l0,
+        a0,
+        aw0,
+        ad0,
+        tiene_area,
+    )
 
 
 def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3, 2)) -> Solucion:
     """Ajuste fino: cada marca a su cresta más cercana, medido en la normal.
 
-    Un radio grande puede enganchar una marca a la raya paralela de al lado y arrastrar
-    el campo entero. Por eso cada etapa se juzga con el coste global (todas las rayas,
-    en las dos direcciones) y se devuelve la mejor etapa refinada, no la última. Cada etapa
-    parte de la MEJOR hasta ahora: si un radio se enganchó a la paralela, el siguiente no
-    hereda ese desvío.
+    Cada etapa parte de la mejor solución hasta ahora (incluida la previa al ajuste fino),
+    para no heredar desvíos si un radio grande engancha una marca a una paralela.
     """
     tau = 0.005 * e.w
-    # Sin etapa previa: toda solución pasa al menos por un radio, para que una cámara mala
-    # no conserve un coste sin refinar que la ponga por delante de las refinadas.
-    mejor, c_mejor = s, np.inf
+    mejor, c_mejor = s, coste_total(s, e, tau)
+    q_len = 9 if s.optica == "cilindrica" else 8
     for r in radios:
-        if np.isfinite(c_mejor):
-            s = mejor
-        obs = [
-            (k, t[h], c[h], n[h])
-            for k, (t, _p, c, n, h) in enganchar(s, e, r).items()
-            if h.sum() >= 5
-        ]
-        if sum(len(o[1]) for o in obs) < 40:
+        s = mejor
+        b = _base_crestas(enganchar(s, e, r, alinear=True), s)
+        if b is None:
             break
-
-        q_len = 9 if s.optica == "cilindrica" else 8
+        P0, DL, DA, DAW, DAD, C, N, W_obs, l0, a0, aw0, ad0, tiene_area = b
 
         def res(z):
-            r_z = (
-                replace(s.regla, area=(float(z[11]), float(z[12])))
-                if s.regla.rango_area is not None
-                else s.regla
-            )
-            m = modelo.marcas(r_z, z[9], z[10], incluir_opcionales=False)
-            sal = []
-            for k, t, c, n in obs:
-                p = camara.proyectar(
-                    z[:q_len], _por_parametro(m[k], t), s.optica, e.w, e.h
-                )
-                peso = PESO.get(modelo.tipo_marca(k), 0.8) / np.sqrt(len(t) / 15)
-                sal.append(np.nan_to_num(((p - c) * n).sum(1), nan=50.0) * peso)
-            return np.r_[np.concatenate(sal), 0.5 * _previa(z, s.regla, s.optica)]
+            pts = P0 + (z[9] - l0) * DL + (z[10] - a0) * DA
+            if tiene_area:
+                pts = pts + (z[11] - aw0) * DAW + (z[12] - ad0) * DAD
+            p = camara.proyectar(z[:q_len], pts, s.optica, e.w, e.h)
+            r_obs = np.nan_to_num(((p - C) * N).sum(1), nan=50.0) * W_obs
+            return np.r_[r_obs, 0.5 * _previa(z, s.regla, s.optica)]
 
-        s = _minimizar(res, s, 25)
-        c = coste_total(s, e, tau)
+        cand = _minimizar(res, s, 35, w=e.w, loss="cauchy")
+        c = coste_total(cand, e, tau)
         if c < c_mejor:
-            mejor, c_mejor = s, c
+            mejor, c_mejor = cand, c
     return mejor
 
 
@@ -711,7 +802,8 @@ def _inicial(rng, regla, optica: str, w: int):
     ]
     sigma = [4, 4, 1.5, 0.08, 0.05, 0.025, 0.12, 0.03, 4, 3]
     lo = [-60, -60, 1.2, -9, -0.3, -0.2, 0, -0.3, regla.largo[0], regla.ancho[0]]
-    hi = [180, 130, 30, 9, 1.2, 0.2, 1e9, 0.3, regla.largo[1], regla.ancho[1]]
+    f_hi = 0.70 * w if optica == "cilindrica" else 1e9
+    hi = [180, 130, 30, 9, 1.2, 0.2, f_hi, 0.3, regla.largo[1], regla.ancho[1]]
     if regla.rango_area is not None:
         for r in regla.rango_area:
             # Centradas en el rango: un área en el borde es rara y diluye la búsqueda.
