@@ -4,7 +4,7 @@ Cada clip se pasa al rastreador como imágenes sueltas, sin rutas, nombres ni n�
 Reglas de cuenta, por frame (el rastreador da una posición o ninguna):
 - Balón visible: acierto a ≤10 px; más lejos es un falso positivo (FP).
 - Sin balón visible: FP. Excepción: si el balón se tapa ≤5 frames, seguir su línea a ≤10 px
-  no cuenta.
+  no cuenta. Tampoco a ≤2 frames de un balón visible: ahí el GT duda de cuándo se tapa.
 - Juego parado: todo es FP, también en frames sin etiquetar, salvo lo que sigue al último balón
   marcado a una velocidad posible. Los demás frames sin etiquetar no cuentan.
 """
@@ -21,6 +21,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[1]
 TOL = 10.0  # px
 TAPADO_MAX = 5  # frames tapado en los que seguir la línea no es un error
+BORDE = 2  # frames junto a un balón visible en los que seguir la línea tampoco lo es
 SALTO = 0.02  # fracción del ancho por frame: más rápido es imposible (el GT no pasa de 0,0033)
 CPU_GRATIS_MS = 300  # por frame y núcleo
 COSTE_FP = 1.0  # puntos: unos 3 balones acertados por cada FP o salto
@@ -80,7 +81,7 @@ def _linea(B: dict, t: int):
     antes = max((k for k in B if k < t), default=None)
     luego = min((k for k in B if k > t), default=None)
     if antes is None:
-        return None, np.inf, np.inf
+        return (None if luego is None else B[luego][:2]), np.inf, np.inf
     if luego is None:
         return B[antes][:2], np.inf, t - antes
     u = (t - antes) / (luego - antes)
@@ -107,7 +108,8 @@ def juzgar(d: dict, r: dict, ancho: int) -> dict:
         q, hueco, desde = _linea(B, t)
         e = np.inf if q is None else float(np.hypot(p[0] - q[0], p[1] - q[1]))
         if t in nada:
-            if not (hueco <= TAPADO_MAX and e <= TOL):
+            borde = min((abs(t - k) for k in B), default=np.inf) <= BORDE
+            if not ((hueco <= TAPADO_MAX or borde) and e <= TOL):
                 fp[t] = "sin balón visible"
         elif not (desde <= 15 and e <= TOL + 8 * desde):
             fp[t] = "juego parado, sin etiquetar"
