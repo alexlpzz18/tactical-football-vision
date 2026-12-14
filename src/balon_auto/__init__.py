@@ -200,17 +200,39 @@ def rastrear(
     tramos = trayectoria.separar_giros(tramos, p)
     tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p, fps)]
     if calibracion is not None:
+        vuelos_args = (
+            int(round(p.aereo_max_s * fps)),
+            int(round(p.aereo_grav_min_s * fps)),
+            p.aereo_ay_min,
+            fps / FPS_REF,
+            p.min_puntos,
+        )
         tramos = trayectoria.sin_vuelos_largos(
             tramos,
             [
                 campo.fuera_del_campo(calibracion, np.array(tr)[:, 1:] / vuelta)
                 for tr in tramos
             ],
-            int(round(p.aereo_max_s * fps)),
-            int(round(p.aereo_grav_min_s * fps)),
-            p.aereo_ay_min,
-            fps / FPS_REF,
-            p.min_puntos,
+            *vuelos_args,
+        )
+    tramos = trayectoria.rescatar_huecos(
+        tramos,
+        P,
+        en_caja,
+        fuera,
+        encima,
+        tam_balon,
+        p,
+        lambda tr: _pegado(tr, todas, vuelta, p, fps),
+    )
+    if calibracion is not None:
+        tramos = trayectoria.sin_vuelos_largos(
+            tramos,
+            [
+                campo.fuera_del_campo(calibracion, np.array(tr)[:, 1:] / vuelta)
+                for tr in tramos
+            ],
+            *vuelos_args,
         )
     return {
         t: (x / vuelta, y / vuelta)

@@ -102,6 +102,17 @@ class Parametros:
     ext_sobre_cos: float = (
         0.85  # coseno mínimo al extender sobre núcleo en cabeza o torso
     )
+    ext_hueco_largo: int = 2  # salto máximo en frames al extender una pista larga
+    ext_salto_aislamiento: float = 8.0  # p50 mínimo para salto de >1 frame al extender
+    ext_salto_cos: float = 0.85  # coseno direccional mínimo para salto de >1 frame
+    # rescate en corredor entre pistas confirmadas tras la criba final
+    cor_radio: float = (
+        20.0  # radio del tubo (px ref) alrededor del segmento entre dos pistas
+    )
+    cor_min_puntos: int = 6  # puntos mínimos de una subpista rescatada en corredor
+    cor_iso_min: float = 2.5  # aislamiento mediano mínimo en corredor
+    cor_p50_min: float = 6.5  # p50 mediano mínimo en corredor
+    cor_tam_rel: float = 1.5  # tamaño máximo relativo al balón aprendido en corredor
     # segunda pasada: pistas más baratas con criba de confianza
     p2_min_puntos: int = (
         8  # puntos mínimos en segunda pasada (evita ráfagas breves de manos o sombras)
