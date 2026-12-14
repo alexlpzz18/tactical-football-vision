@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from src.balon_auto.parametros import Parametros
+from src.balon_auto.parametros import ANCHO_REF, Parametros
 from src.homografia_auto import camara
 
 
@@ -88,3 +88,51 @@ def junto_a_persona(
         & (y > y1)
         & (y < y2 + 0.3 * al)
     ).any(1)
+
+
+def mapa_escala(
+    cal, p: Parametros, paso: int = 8
+) -> tuple[np.ndarray, int, float] | None:
+    """Mapa grueso de escala local relativa a `escala_ref`, más escala en el centro."""
+    if cal is None or cal.camara is None:
+        return None
+    w, h = cal.tamano
+    q = np.asarray(cal.camara, float)
+    f_ref = float(q[6]) * ANCHO_REF / w
+    gx, gy = np.meshgrid(np.linspace(0, cal.largo, 7), np.linspace(0, cal.ancho, 7))
+    d_campo = np.linalg.norm(
+        np.column_stack([gx.ravel(), gy.ravel(), np.zeros(gx.size)]) - q[:3], axis=1
+    )
+    s_min, s_max = float(f_ref / d_campo.max()), float(f_ref / d_campo.min())
+    s_centro = float(
+        f_ref / np.linalg.norm([cal.largo / 2 - q[0], cal.ancho / 2 - q[1], -q[2]])
+    )
+    yy, xx = np.mgrid[0:h:paso, 0:w:paso]
+    g = cal.pixel_a_metros(
+        np.column_stack([xx.ravel() + paso / 2, yy.ravel() + paso / 2])
+    )
+    with np.errstate(invalid="ignore"):
+        s = f_ref / np.sqrt((g[:, 0] - q[0]) ** 2 + (g[:, 1] - q[1]) ** 2 + q[2] ** 2)
+    s = np.where(np.isfinite(s), np.clip(s, s_min, s_max), s_min)
+    return (
+        (s / p.escala_ref).reshape(yy.shape).astype(np.float32),
+        paso,
+        s_centro / p.escala_ref,
+    )
+
+
+def factores_escala(
+    mapa_info, px: np.ndarray, fuera: np.ndarray, p: Parametros
+) -> np.ndarray:
+    """N×3: factores (f_vel, f_acel, f_sup) en cada candidato con suelo físico 1.0."""
+    if mapa_info is None or not len(px):
+        return np.ones((len(px), 3), float)
+    mapa, paso, f_centro = mapa_info
+    iy = np.clip((px[:, 1] / paso).astype(int), 0, mapa.shape[0] - 1)
+    ix = np.clip((px[:, 0] / paso).astype(int), 0, mapa.shape[1] - 1)
+    f_loc = mapa[iy, ix].astype(float)
+    f_aereo = np.clip(np.where(fuera, np.maximum(f_loc, f_centro), f_loc), 1.0, 2.5)
+    f_vel = np.clip(f_loc, 1.0, 2.0)
+    f_acel = np.hypot(f_aereo, p.escala_piso) / np.hypot(1.0, p.escala_piso)
+    f_sup = np.clip(np.where(fuera, np.maximum(f_loc, f_centro), f_loc), 1.0, 2.0)
+    return np.column_stack([f_vel, f_acel, f_sup])

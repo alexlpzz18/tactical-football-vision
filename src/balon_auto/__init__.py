@@ -66,9 +66,13 @@ def rastrear(
 ) -> dict[int, tuple[float, float]]:
     """Posición del balón por frame, en píxeles de la imagen. Donde no lo ve claro, calla."""
     zona = campo.zona_de_juego(calibracion, p) if calibracion is not None else None
+    mapa_esc = campo.mapa_escala(calibracion, p)
     P, castigo, todas, encima, en_caja, fuera = {}, {}, {}, {}, {}, {}
-    escala, a, b = 1.0, None, None
+    escala, a, b, n_frames, dif_ini, dif_fin = 1.0, None, None, 0, None, None
     for t, c in enumerate(frames):
+        n_frames = t + 1
+        if t == 1:
+            dif_ini = movimiento.diferencia_par(b, c)
         if a is not None:
             escala = ANCHO_REF / c.shape[1]
             k = movimiento.candidatos(movimiento.diferencia(a, b, c), zona, p)
@@ -89,10 +93,14 @@ def rastrear(
                 mal = mal + p.fuera * fuera_t
             en_caja[t - 1] = campo.en_persona(k[:, :2], cajas)
             fuera[t - 1] = fuera_t
+            esc_k = campo.factores_escala(mapa_esc, k[:, :2], fuera_t, p)
+            k = np.column_stack([k, esc_k]) if len(k) else np.zeros((0, 10))
             k[:, :2] *= escala * fps / FPS_REF  # a velocidades de referencia
             P[t - 1], castigo[t - 1], encima[t - 1] = k, mal, sobre
         a, b = b, c
-    tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p), p)
+    if a is not None and b is not None:
+        dif_fin = movimiento.diferencia_par(a, b)
+    tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p), p, P)
     vuelta = escala * fps / FPS_REF
     # Solo se sospecha de un tramo que vive sobre cabezas o torsos: el balón conducido va
     # pegado a la caja de su dueño, pero a sus pies, no encima.
@@ -137,6 +145,9 @@ def rastrear(
     ]
     tramos = trayectoria.extender(sorted(tramos + extra, key=lambda tr: tr[0][0]), P, p)
     tramos = trayectoria.empalmar(tramos, P, p, tam_balon)
+    tramos = trayectoria.extender_bordes(
+        tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
+    )
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

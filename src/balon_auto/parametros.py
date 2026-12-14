@@ -15,6 +15,13 @@ class Parametros:
     # candidatos
     umbral: float = 5.0  # diferencia mínima entre frames (niveles de gris)
     lado_max: float = 9.0  # lado máximo de la mancha a media altura
+    # modelo físico en metros (escala local de la calibración)
+    escala_ref: float = (
+        16.0  # px de referencia por metro a los que equivalen los umbrales
+    )
+    escala_piso: float = (
+        0.7  # suelo adimensional de localización para aceleración y radios
+    )
     # volumen de juego
     margen_campo: float = 3.0  # metros alrededor del campo
     altura_max: float = 12.0  # metros de altura del balón

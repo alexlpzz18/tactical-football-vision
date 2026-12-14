@@ -12,6 +12,12 @@ def diferencia(antes: np.ndarray, ahora: np.ndarray, despues: np.ndarray) -> np.
     return cv2.blur(d.max(axis=2).astype(np.float32), (3, 3))
 
 
+def diferencia_par(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Diferencia entre dos frames contiguos (para verificar extremos del clip)."""
+    d = cv2.absdiff(b, a)
+    return cv2.blur(d.max(axis=2).astype(np.float32), (3, 3))
+
+
 def candidatos(dif: np.ndarray, zona: np.ndarray | None, p: Parametros) -> np.ndarray:
     """N×7: x, y, pico, aislamiento (pico/p90 anillo), aislamiento frente a la mediana del anillo,
     tamaño equivalente y relación de aspecto de la mancha (en px de referencia).

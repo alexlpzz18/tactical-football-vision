@@ -10,21 +10,41 @@ import numpy as np
 from src.balon_auto.parametros import Parametros
 
 
+def _esc(c: np.ndarray) -> np.ndarray:
+    """Factores de escala local (f_vel, f_acel, f_sup) o 1 si no hay calibración."""
+    if c.shape[1] >= 10:
+        return c[:, 7:10]
+    return np.ones((len(c), 3), float)
+
+
+def _esc_punto(P: dict, t: int, x: float, y: float) -> tuple[float, float, float]:
+    """Factores de escala del candidato más cercano a (t, x, y)."""
+    c = P.get(int(t))
+    if c is None or not len(c) or c.shape[1] < 10:
+        return 1.0, 1.0, 1.0
+    j = int(np.hypot(c[:, 0] - x, c[:, 1] - y).argmin())
+    return float(c[j, 7]), float(c[j, 8]), float(c[j, 9])
+
+
 def _enlaces(P: dict, t: int, p: Parametros) -> np.ndarray:
     """Filas (hueco, índice en t-hueco, índice en t, vx, vy)."""
     sal = [np.zeros((0, 5))]
+    if not len(P[t]):
+        return sal[0]
+    f_t = _esc(P[t])[:, 2]
     for g in range(1, p.hueco_max + 1):
         a = P.get(t - g)
-        if a is None or not len(a) or not len(P[t]):
+        if a is None or not len(a):
             continue
         d = (P[t][None, :, :2] - a[:, None, :2]) / g
-        i, j = np.nonzero(np.hypot(d[..., 0], d[..., 1]) <= p.vmax)
+        vmax_par = p.vmax * np.maximum(_esc(a)[:, 2:3], f_t[None, :])
+        i, j = np.nonzero(np.hypot(d[..., 0], d[..., 1]) <= vmax_par)
         sal.append(np.column_stack([np.full(len(i), g), i, j, d[i, j]]))
     return np.vstack(sal)
 
 
 def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
-    """P: frame → N×4 (x, y, pico, aislamiento). castigo: frame → N. Tramos de (frame, x, y)."""
+    """P: frame → N×4+ (x, y, pico, aislamiento...). castigo: frame → N. Tramos (t, x, y)."""
     T = sorted(P)
     if not T:
         return []
@@ -32,6 +52,7 @@ def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
         t: np.clip(p.peso * np.log(c[:, 3] / p.aislamiento_neutro), -2, 2) - castigo[t]
         for t, c in P.items()
     }
+    E = {t: _esc(c) for t, c in P.items()}
     A, S, previo, por_nodo = {}, {}, {}, {}
     fin = {T[0] - 1: (0.0, None)}  # mejor solución CERRADA hasta cada frame
     for t in range(T[0], T[-1] + 1):
@@ -43,13 +64,15 @@ def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
         por_nodo[t] = [np.flatnonzero(a[:, 2] == j) for j in range(len(P[t]))]
         for e, (g, i, j) in enumerate(a[:, :3].astype(int)):
             t0, v = t - g, a[e, 3:]
+            f_vel = 0.5 * (float(E[t0][i, 0]) + float(E[t][j, 0]))
+            f_acel = float(E[t0][i, 1])
             propio = valor[t][j] - p.hueco * (g - 1)
-            propio -= p.lento * max(0.0, 1 - np.hypot(*v) / p.v_lento)
+            propio -= p.lento * max(0.0, 1 - np.hypot(*v) / (p.v_lento * f_vel))
             base = fin.get(t0 - 1, (0.0, None))[0]
             mejor, de = base - p.inicio + valor[t0][i], (t0, None, i)
             K = por_nodo[t0][i]
             if len(K):
-                dv2 = ((A[t0][K, 3:] - v) ** 2).sum(1)
+                dv2 = ((A[t0][K, 3:] - v) ** 2).sum(1) / (f_acel * f_acel)
                 tot = S[t0][K] - np.minimum(p.aceleracion * dv2, p.golpe)
                 k = tot.argmax()
                 if tot[k] > mejor:
@@ -70,15 +93,20 @@ def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
     return tramos[::-1]
 
 
-def cribar(tramos: list, p: Parametros) -> list:
+def cribar(tramos: list, p: Parametros, P: dict | None = None) -> list:
     """Fuera los tramos cortos y lo que tiembla sin ir a ningún sitio."""
     sal = []
     for tr in tramos:
         x = np.array(tr)
         if len(x) < p.min_puntos:
             continue
+        f_vel = (
+            float(np.median([_esc_punto(P, int(t), tx, ty)[0] for t, tx, ty in tr]))
+            if P is not None
+            else 1.0
+        )
         lejos = np.hypot(*(x[:, 1:] - x[0, 1:]).T).max()
-        if lejos / (x[-1, 0] - x[0, 0]) >= p.v_neta:
+        if lejos / (x[-1, 0] - x[0, 0]) >= p.v_neta * f_vel:
             sal.append(tr)
     return sal
 
@@ -99,8 +127,12 @@ def confiable(
     dur = int(ts[-1] - ts[0])
     if dur <= 0 or len(tr) / (dur + 1) < p.p2_densidad_min:
         return False
+    esc = np.array(
+        [_esc_punto(P, int(ti), x, y) for ti, x, y in zip(ts, xy[:, 0], xy[:, 1])]
+    )
+    f_v = float(np.median(esc[:, 0]))
     lejos = float(np.hypot(*(xy - xy[0]).T).max())
-    if lejos < p.p2_recorrido_min or lejos / dur < p.p2_v_neta:
+    if lejos < p.p2_recorrido_min * f_v or lejos / dur < p.p2_v_neta * f_v:
         return False
     dts = np.diff(ts)
     dxy = np.diff(xy, axis=0)
@@ -160,10 +192,11 @@ def _extender_extremo(
     if vel is None:
         return []
     vx, vy = vel
-    if np.hypot(vx, vy) < p.v_neta:
-        return []
     t_cur, x_cur, y_cur = tr[0] if paso < 0 else tr[-1]
     t_cur = int(t_cur)
+    f_v, f_a, f_s = _esc_punto(P, t_cur, x_cur, y_cur)
+    if np.hypot(vx, vy) < p.v_neta * f_v:
+        return []
     # Una pista larga ya es de fiar: su cono admite candidatos menos aislados.
     umbral = (
         p.ext_aislamiento_largo if len(tr) >= p.ext_largo_min else p.ext_aislamiento
@@ -184,11 +217,11 @@ def _extender_extremo(
             px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
             d = np.hypot(cand[:, 0] - px, cand[:, 1] - py)
             j = int(d.argmin())
-            if d[j] > p.ext_radio * (1.0 + 0.5 * (g - 1)):
+            if d[j] > p.ext_radio * f_a * (1.0 + 0.5 * (g - 1)):
                 continue
             qx, qy = float(cand[j, 0]), float(cand[j, 1])
             vsx, vsy = paso * (qx - x_cur) / g, paso * (qy - y_cur) / g
-            if not (p.v_neta <= np.hypot(vsx, vsy) <= p.vmax):
+            if not (p.v_neta * f_v <= np.hypot(vsx, vsy) <= p.vmax * f_s):
                 continue
             extra.append((t_sig, qx, qy))
             t0, t1 = min(t_cur, t_sig), max(t_cur, t_sig)
@@ -196,6 +229,7 @@ def _extender_extremo(
             vx = 0.6 * vx + 0.4 * vsx
             vy = 0.6 * vy + 0.4 * vsy
             t_cur, x_cur, y_cur = t_sig, qx, qy
+            f_v, f_a, f_s = _esc_punto(P, t_cur, x_cur, y_cur)
             hallado = True
             break
         if not hallado:
@@ -238,11 +272,13 @@ def _extender_en_hueco(
     t_cur, x_cur, y_cur = tr_src[-1] if paso > 0 else tr_src[0]
     t_dst, x_dst, y_dst = tr_dst[0] if paso > 0 else tr_dst[-1]
     t_cur, t_dst = int(t_cur), int(t_dst)
+    f_v, f_a, f_s = _esc_punto(P, t_cur, x_cur, y_cur)
+    _, _, f_s_dst = _esc_punto(P, t_dst, x_dst, y_dst)
     g_tot = abs(t_dst - t_cur)
     if (
         g_tot <= 1
         or g_tot > p.emp_parcial_hueco_max
-        or np.hypot(x_dst - x_cur, y_dst - y_cur) / g_tot > p.vmax
+        or np.hypot(x_dst - x_cur, y_dst - y_cur) / g_tot > p.vmax * max(f_s, f_s_dst)
     ):
         return []
     vel = _vel_extremo(tr_src, paso)
@@ -275,7 +311,7 @@ def _extender_en_hueco(
             lox = x0_orig + f * (x_dst - x0_orig)
             loy = y0_orig + f * (y_dst - y0_orig)
             dl = np.hypot(cand[:, 0] - lox, cand[:, 1] - loy)
-            radio_lin = p.emp_radio + p.emp_crece * abs(t_sig - t0_orig)
+            radio_lin = (p.emp_radio + p.emp_crece * abs(t_sig - t0_orig)) * f_a
             if dt == 1:
                 pvx, pvy = x_cur + paso * vx, y_cur + paso * vy
                 pcx, pcy = x_cur + paso * v_rem_x, y_cur + paso * v_rem_y
@@ -284,14 +320,14 @@ def _extender_en_hueco(
                 dmin = np.minimum(dv, dc)
                 j = int(dmin.argmin())
                 if (
-                    dmin[j] > p.emp_paso_radio
-                    or dv[j] > p.emp_paso_vel_max
+                    dmin[j] > p.emp_paso_radio * f_a
+                    or dv[j] > p.emp_paso_vel_max * f_a
                     or dl[j] > radio_lin
                 ):
                     continue
                 qx, qy = float(cand[j, 0]), float(cand[j, 1])
                 vsx, vsy = paso * (qx - x_cur), paso * (qy - y_cur)
-                if np.hypot(vsx, vsy) > p.vmax:
+                if np.hypot(vsx, vsy) > p.vmax * f_s:
                     continue
             else:
                 vsx_all = paso * (cand[:, 0] - x_cur) / dt
@@ -302,10 +338,10 @@ def _extender_en_hueco(
                 dot_v = vsx_all * vx + vsy_all * vy
                 dot_c = vsx_all * v_rem_x + vsy_all * v_rem_y
                 ok = (
-                    (sp_all >= p.v_neta)
-                    & (sp_all <= p.vmax)
-                    & (err_v <= p.emp_salto_dv)
-                    & (err_c <= p.emp_salto_dv)
+                    (sp_all >= p.v_neta * f_v)
+                    & (sp_all <= p.vmax * f_s)
+                    & (err_v <= p.emp_salto_dv * f_a)
+                    & (err_c <= p.emp_salto_dv * f_a)
                     & (dot_v > 0)
                     & (dot_c > 0)
                     & (dl <= radio_lin)
@@ -320,6 +356,7 @@ def _extender_en_hueco(
             vx = 0.6 * vx + 0.4 * vsx
             vy = 0.6 * vy + 0.4 * vsy
             t_cur, x_cur, y_cur = t_sig, qx, qy
+            f_v, f_a, f_s = _esc_punto(P, t_cur, x_cur, y_cur)
             hallado = True
             break
         if not hallado:
@@ -343,9 +380,12 @@ def empalmar(
         tr_b = list(tr)
         t0, x0, y0 = sal[-1][-1]
         t1, x1, y1 = tr_b[0]
+        _, f_a0, f_s0 = _esc_punto(P, int(t0), x0, y0)
+        _, f_a1, f_s1 = _esc_punto(P, int(t1), x1, y1)
+        f_a, f_s = 0.5 * (f_a0 + f_a1), max(f_s0, f_s1)
         g = int(t1 - t0)
         puntos = []
-        if 1 < g <= p.emp_hueco_max and np.hypot(x1 - x0, y1 - y0) / g <= p.vmax:
+        if 1 < g <= p.emp_hueco_max and np.hypot(x1 - x0, y1 - y0) / g <= p.vmax * f_s:
             for t in range(int(t0) + 1, int(t1)):
                 c = P.get(t)
                 if c is None or not len(c):
@@ -355,7 +395,7 @@ def empalmar(
                 px, py = x0 + f * (x1 - x0), y0 + f * (y1 - y0)
                 d = np.hypot(c[:, 0] - px, c[:, 1] - py)
                 lejos = min(t - t0, t1 - t)
-                if len(d) and d.min() <= p.emp_radio + p.emp_crece * lejos:
+                if len(d) and d.min() <= (p.emp_radio + p.emp_crece * lejos) * f_a:
                     j = int(d.argmin())
                     puntos.append((t, float(c[j, 0]), float(c[j, 1])))
         if g > 1 and len(puntos) >= p.emp_evidencia * (g - 1):
@@ -371,4 +411,53 @@ def empalmar(
             sal[-1] = sal[-1] + tr_b
         else:
             sal.append(tr_b)
+    return sal
+
+
+def extender_bordes(
+    tramos: list,
+    n_frames: int,
+    dif_ini: np.ndarray | None,
+    dif_fin: np.ndarray | None,
+    zona: np.ndarray | None,
+    vuelta: float,
+    escala: float,
+    P: dict,
+    p: Parametros,
+) -> list:
+    """Extiende pistas confirmadas a los frames 0 y n-1 donde no hay diferencia de 3 frames."""
+    sal = []
+    for tr in tramos:
+        cur = list(tr)
+        if len(cur) >= p.min_puntos:
+            for paso, t_ref, t_borde, dif in (
+                (-1, 1, 0, dif_ini),
+                (1, n_frames - 2, n_frames - 1, dif_fin),
+            ):
+                t_ext, x_ext, y_ext = cur[0] if paso < 0 else cur[-1]
+                if dif is None or int(t_ext) != t_ref:
+                    continue
+                vel = _vel_extremo(cur, paso)
+                if vel is None:
+                    continue
+                vx, vy = vel
+                _, f_a, f_s = _esc_punto(P, int(t_ext), x_ext, y_ext)
+                if np.hypot(vx, vy) > p.vmax * f_s:
+                    continue
+                px, py = x_ext + paso * vx, y_ext + paso * vy
+                h, w = dif.shape
+                ix, iy = int(round(px / vuelta)), int(round(py / vuelta))
+                if not (0 <= ix < w and 0 <= iy < h) or (
+                    zona is not None and zona[iy, ix] == 0
+                ):
+                    continue
+                rb = max(3, int(round(p.ext_radio * f_a / escala)))
+                parche = dif[
+                    max(0, iy - rb) : min(h, iy + rb + 1),  # noqa: E203
+                    max(0, ix - rb) : min(w, ix + rb + 1),  # noqa: E203
+                ]
+                if parche.size and float(parche.max()) >= p.umbral:
+                    pt = (t_borde, float(px), float(py))
+                    cur = [pt] + cur if paso < 0 else cur + [pt]
+        sal.append(cur)
     return sal
