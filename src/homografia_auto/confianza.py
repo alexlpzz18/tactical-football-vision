@@ -19,6 +19,9 @@ APOYO_PESO = 15.0
 EXPLICADA_MINIMA = 0.45
 EXPLICADA_PESO = 10.0
 ESCALA_MINIMA = 2 / 3
+# Una marca de escala cuenta como apoyada con el 40 % de su contorno visto: las del fondo se ven
+# finas y a trozos, y 2/5 de un área o un círculo ya fijan su tamaño.
+ESCALA_APOYO = 0.4
 ESCALA_PESO = 6.0
 HIERBA_MINIMA = 0.75
 HIERBA_PESO = 8.0
@@ -44,11 +47,17 @@ def medir(sols: list[ajuste.Solucion], e: ajuste.Escena) -> dict:
         s.q, list(pols_dict.values()), e, s.optica, 0.004 * e.w
     )
     escala = sum(
-        a > 0.5
+        a > ESCALA_APOYO
         for k, (a, m) in marcas.items()
         if m > 20 and k.split("_")[0] in ("circulo", "area", "arco")
     )
-    otras = [o for o in sols[1:] if _distinta(s, o)]
+    # Una rival con la cámara rasante es la firma de la búsqueda aplastada (ver H_MINIMA): no es
+    # una alternativa creíble y no debe restar ventaja a una solución con la cámara plausible.
+    otras = [
+        o
+        for o in sols[1:]
+        if _distinta(s, o) and (o.q[2] >= H_MINIMA or s.q[2] < H_MINIMA)
+    ]
     ventaja = min((otras[0].coste - s.coste) / 0.3, 1.0) if otras else 1.0
     v_all = np.vstack(vis_xy) if vis_xy else np.empty((0, 2))
     s_all = np.vstack(sup_xy) if sup_xy else np.empty((0, 2))
