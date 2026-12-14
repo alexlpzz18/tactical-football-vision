@@ -58,7 +58,26 @@ def calibrar(entrada, modalidad: str, png: str | Path | None = None) -> Calibrac
     cesped = lineas.mascara_cesped(img)
     rayas, resp = lineas.rayas(img, cesped)
     grupos = lineas.agrupar_rayas(img, rayas, resp, cesped)
-    escenas = [ajuste.escena(resp, g, cesped) for g in grupos]
+    k3 = np.ones((3, 3), np.uint8)
+    escenas = [
+        ajuste.escena(
+            (
+                np.where(
+                    cv2.dilate(
+                        ((rayas > 0) & (cv2.dilate(g, k3) == 0)).astype(np.uint8), k3
+                    )
+                    > 0,
+                    0.0,
+                    resp,
+                )
+                if len(grupos) > 1
+                else resp
+            ),
+            g,
+            cesped,
+        )
+        for g in grupos
+    ]
     sols = ajuste.buscar(escenas, modalidad)
     s = sols[0] if sols else None
     e = escenas[s.grupo] if s is not None else escenas[0]

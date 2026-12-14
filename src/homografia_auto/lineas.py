@@ -70,7 +70,145 @@ def rayas(
     fina = st[:, 4] / np.maximum(diag, 1) < np.maximum(9.0, 0.06 * diag)  # grosor medio
     buena = (diag >= largo_min * w) & fina
     buena[0] = False
-    return adelgazar(buena[et].astype(np.uint8)) * 255, resp
+    m_filt = buena[et].astype(np.uint8)
+    esq = adelgazar(m_filt) * 255
+    return _quitar_postes(m_filt, esq, resp, cesped)
+
+
+def _ancho_en_fila(m: np.ndarray, yi: int, xi: int, r_max: int) -> int:
+    w = m.shape[1]
+    row = m[yi]
+    if row[xi] == 0:
+        cand = [xi + d for d in range(-3, 4) if 0 <= xi + d < w and row[xi + d] > 0]
+        if not cand:
+            return 0
+        xi = min(cand, key=lambda c: abs(c - xi))
+    izq = der = xi
+    while izq > 0 and xi - izq < r_max and row[izq - 1] > 0:
+        izq -= 1
+    while der + 1 < w and der - xi < r_max and row[der + 1] > 0:
+        der += 1
+    return der - izq + 1
+
+
+def _trazar_extremo(
+    resp: np.ndarray,
+    cesped: np.ndarray,
+    x0: float,
+    y0: float,
+    dx_dy: float,
+    dy_sign: int,
+    max_steps: int,
+    max_gap: int,
+) -> tuple[float, int]:
+    """Sigue una cresta vertical más allá de un extremo del segmento Hough."""
+    h, w = resp.shape
+    y_fin, fuera, gap = y0, 0, 0
+    for k in range(1, max_steps + 1):
+        yy = int(round(y0 + dy_sign * k))
+        xx = int(round(x0 + dy_sign * dx_dy * k))
+        if not (0 <= yy < h and 0 <= xx < w):
+            break
+        if resp[yy, max(0, xx - 1) : min(w, xx + 2)].max() > 4.0:  # noqa: E203
+            gap, y_fin = 0, float(yy)
+            if cesped[yy, xx] == 0:
+                fuera += 1
+        else:
+            gap += 1
+            if gap > max_gap:
+                break
+    return y_fin, fuera
+
+
+def _quitar_postes(
+    m: np.ndarray, esq: np.ndarray, resp: np.ndarray, cesped: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Elimina postes verticales 3D sin tocar líneas del suelo (p. ej. medio campo)."""
+    h, w = esq.shape
+    segs = cv2.HoughLinesP(
+        esq,
+        1,
+        np.pi / 180,
+        threshold=max(25, int(0.06 * h)),
+        minLineLength=int(0.10 * h),
+        maxLineGap=max(8, int(0.02 * h)),
+    )
+    if segs is None:
+        return esq, resp
+    vert = []
+    for x1, y1, x2, y2 in segs[:, 0]:
+        if y1 > y2:
+            x1, y1, x2, y2 = x2, y2, x1, y1
+        if y2 > y1 and abs(x2 - x1) <= 0.06 * (y2 - y1):
+            vert.append((0.5 * (x1 + x2), float(x1), float(y1), float(x2), float(y2)))
+    if not vert:
+        return esq, resp
+    vert.sort()
+    x_tol, y_tol = max(8, int(0.006 * w)), 0.06 * h
+    runs = []
+    for xm, x1, y1, x2, y2 in vert:
+        if runs and abs(xm - runs[-1][0]) <= x_tol and y1 <= runs[-1][4] + y_tol:
+            _, rx1, ry1, rx2, ry2 = runs[-1]
+            if y1 < ry1:
+                rx1, ry1 = x1, y1
+            if y2 > ry2:
+                rx2, ry2 = x2, y2
+            runs[-1] = (0.5 * (rx1 + rx2), rx1, ry1, rx2, ry2)
+        else:
+            runs.append((xm, x1, y1, x2, y2))
+    sal, resp_sal = esq.copy(), resp.copy()
+    r_max = max(20, int(0.02 * w))
+    for _, x1, y1, x2, y2 in runs:
+        dy = y2 - y1
+        if dy < 0.12 * h:
+            continue
+        dx_dy = (x2 - x1) / max(dy, 1.0)
+        y_bot, abajo_fuera = _trazar_extremo(
+            resp, cesped, x2, y2, dx_dy, 1, int(0.30 * h), 3
+        )
+        if not (y_bot >= 0.94 * h or abajo_fuera >= max(12, int(0.05 * h))):
+            continue
+        _, arriba_fuera = _trazar_extremo(
+            resp, cesped, x1, y1, dx_dy, -1, int(0.18 * h), 2
+        )
+        ys = np.linspace(y1 + 0.05 * dy, y2 - 0.05 * dy, max(12, min(60, int(dy))))
+        anchos = [
+            aw
+            for yf in ys
+            if 0 <= (yi := int(round(yf))) < h
+            and 0 <= (xi := int(round(x1 + dx_dy * (yi - y1)))) < w
+            and 0 < (aw := _ancho_en_fila(m, yi, xi, r_max)) <= 35
+        ]
+        n_top = max(1, (3 * len(anchos)) // 10)
+        w_top = float(np.median(anchos[:n_top])) if anchos else 0.0
+        w_bot = float(np.median(anchos[-n_top:])) if anchos else 0.0
+        xc = int(np.clip(round(x1), 0, w - 1))
+        col = np.flatnonzero(cesped[:, xc] > 0)
+        y_ctop = int(col[0]) if len(col) else h
+        es_poste = (
+            arriba_fuera >= max(10, int(0.03 * h))
+            or (
+                abajo_fuera >= max(12, int(0.05 * h))
+                and len(anchos) >= 10
+                and w_top >= 0.72 * w_bot
+            )
+            or (
+                y_bot >= 0.94 * h
+                and len(anchos) >= 10
+                and w_bot >= 3.0
+                and w_top >= 0.78 * w_bot
+                and (y1 > y_ctop + 0.04 * h or dy >= 0.30 * h)
+            )
+        )
+        if es_poste:
+            thick = max(5, int(round(w_bot)) + 4) if anchos else 7
+            ya = max(0, int(y1) - 4)
+            yb = min(h - 1, int(round(max(y2, y_bot))) + 4)
+            xa = int(round(x1 + dx_dy * (ya - y1)))
+            xb = int(round(x1 + dx_dy * (yb - y1)))
+            cv2.line(sal, (xa, ya), (xb, yb), 0, thickness=thick)
+            cv2.line(resp_sal, (xa, ya), (xb, yb), 0.0, thickness=thick)
+    return sal, resp_sal
 
 
 def _limpiar_grupo(m: np.ndarray, w: int) -> np.ndarray:
@@ -83,10 +221,49 @@ def _limpiar_grupo(m: np.ndarray, w: int) -> np.ndarray:
     return (buena[et] * 255).astype(np.uint8)
 
 
+def _kmeans_unidad(
+    uf: np.ndarray, init: list[np.ndarray], min_n: int, min_sep: float = 0.25
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """Agrupa vectores unitarios y valida separación entre todos los pares de centroides."""
+    centros = []
+    for c in init:
+        n = float(np.linalg.norm(c))
+        if n < 1e-6:
+            return None
+        centros.append(c / n)
+    C = np.stack(centros, 0)
+    k_n = len(C)
+    for _ in range(15):
+        d = np.linalg.norm(uf[:, None] - C[None], axis=2)
+        lbl = d.argmin(1)
+        nuevos = []
+        for k in range(k_n):
+            m = lbl == k
+            if int(m.sum()) < min_n:
+                return None
+            ck = uf[m].mean(0)
+            nk = float(np.linalg.norm(ck))
+            if nk < 1e-6:
+                return None
+            nuevos.append(ck / nk)
+        C = np.stack(nuevos, 0)
+    d = np.linalg.norm(uf[:, None] - C[None], axis=2)
+    lbl = d.argmin(1)
+    meds = [float(np.median(d[lbl == k, k])) for k in range(k_n)]
+    for i in range(k_n):
+        if int((lbl == i).sum()) < min_n:
+            return None
+        for j in range(i + 1, k_n):
+            sep = float(np.linalg.norm(C[i] - C[j]))
+            if sep < min_sep or sep < 1.8 * (meds[i] + meds[j] + 1e-6):
+                return None
+    return C, d, lbl
+
+
 def agrupar_rayas(
     img: np.ndarray, mask: np.ndarray, resp: np.ndarray, cesped: np.ndarray
 ) -> list[np.ndarray]:
-    """Agrupa las rayas en hasta 2 colores aprendidos de la imagen (contraste vs césped)."""
+    """Agrupa las rayas en hasta 3 colores aprendidos de la imagen (contraste vs césped)."""
     ys, xs = np.nonzero(mask)
     if len(xs) < 200:
         return [mask]
@@ -127,43 +304,29 @@ def agrupar_rayas(
     _, _, vt = np.linalg.svd(uc, full_matrices=False)
     proj = uc @ vt[0]
     p25, p75 = np.percentile(proj, [25, 75])
-    c0 = uf[proj <= p25].mean(0)
-    c1 = uf[proj >= p75].mean(0)
-    if np.linalg.norm(c0) < 1e-6 or np.linalg.norm(c1) < 1e-6:
+    res2 = _kmeans_unidad(
+        uf,
+        [uf[proj <= p25].mean(0), uf[proj >= p75].mean(0)],
+        max(150, int(0.05 * len(uf))),
+    )
+    if res2 is None:
         return [mask]
-    c0 /= np.linalg.norm(c0)
-    c1 /= np.linalg.norm(c1)
-    for _ in range(15):
-        d0 = np.linalg.norm(uf - c0, axis=1)
-        d1 = np.linalg.norm(uf - c1, axis=1)
-        lbl = d1 < d0
-        if not lbl.any() or lbl.all():
-            return [mask]
-        c0_n, c1_n = uf[~lbl].mean(0), uf[lbl].mean(0)
-        if np.linalg.norm(c0_n) < 1e-6 or np.linalg.norm(c1_n) < 1e-6:
-            return [mask]
-        c0 = c0_n / np.linalg.norm(c0_n)
-        c1 = c1_n / np.linalg.norm(c1_n)
-    d0 = np.linalg.norm(uf - c0, axis=1)
-    d1 = np.linalg.norm(uf - c1, axis=1)
-    lbl = d1 < d0
-    n0, n1 = int((~lbl).sum()), int(lbl.sum())
-    if n0 == 0 or n1 == 0:
-        return [mask]
-    sep = float(np.linalg.norm(c0 - c1))
-    med_d0, med_d1 = float(np.median(d0[~lbl])), float(np.median(d1[lbl]))
-    if (
-        sep < 0.30
-        or sep < 1.8 * (med_d0 + med_d1 + 1e-6)
-        or min(n0, n1) < max(150, int(0.05 * len(uf)))
-    ):
-        return [mask]
-    da0 = np.linalg.norm(u - c0, axis=1)
-    da1 = np.linalg.norm(u - c1, axis=1)
-    g_all = da1 < da0
-    valido = np.minimum(da0, da1) <= 0.45
+    C, d2, _ = res2
+    residuo = d2.min(1) > 0.35
+    if int(residuo.sum()) >= max(120, int(0.05 * len(uf))):
+        res3 = _kmeans_unidad(
+            uf,
+            [C[0], C[1], uf[residuo].mean(0)],
+            max(120, int(0.04 * len(uf))),
+        )
+        if res3 is not None:
+            C = res3[0]
+    da = np.linalg.norm(u[:, None] - C[None], axis=2)
+    g_all = da.argmin(1)
+    valido = (da.min(1) <= 0.45) | (norma < 15.0)
     grupos = []
-    for cond in (~g_all & valido, g_all & valido):
+    for k in range(len(C)):
+        cond = (g_all == k) & valido
         gm = np.zeros((h, w), np.uint8)
         gm[ys[cond], xs[cond]] = 255
         gm = _limpiar_grupo(gm, w)
