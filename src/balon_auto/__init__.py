@@ -136,6 +136,7 @@ def rastrear(
         if trayectoria.confiable(tr, P2, caja2, fuera2, tam_balon, p)
     ]
     tramos = trayectoria.extender(sorted(tramos + extra, key=lambda tr: tr[0][0]), P, p)
+    tramos = trayectoria.empalmar(tramos, P, p)
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

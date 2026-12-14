@@ -61,3 +61,9 @@ class Parametros:
     p2_tam_cv_max: float = 0.20  # coeficiente de variación máximo del tamaño
     p2_aspecto_max: float = 1.40  # relación de aspecto mediana máxima
     p2_tam_ref: float = 3.5  # tamaño de respaldo (px ref) si no hay anclas
+    # empalme de tramos separados por un hueco corto
+    emp_hueco_max: int = 20  # frames máximos del hueco
+    emp_radio: float = 4.0  # radio alrededor de la recta junto a los extremos (px ref)
+    emp_crece: float = 0.5  # cuánto crece el radio por frame de distancia al extremo
+    emp_p50_min: float = 3.0  # aislamiento mínimo frente a la mediana del anillo
+    emp_evidencia: float = 0.5  # fracción mínima de frames del hueco con candidato

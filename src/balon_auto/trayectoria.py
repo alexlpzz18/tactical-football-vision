@@ -213,3 +213,39 @@ def rellenar(tramos: list) -> dict[int, tuple[float, float]]:
         for t in range(int(f[0]), int(f[-1]) + 1):
             sal[t] = (float(np.interp(t, f, x)), float(np.interp(t, f, y)))
     return sal
+
+
+def empalmar(tramos: list, P: dict, p: Parametros) -> list:
+    """Une dos tramos seguidos si el hueco entre ellos tiene evidencia a lo largo de la recta.
+
+    El balón se pierde junto a un jugador o en un golpeo y reaparece más adelante. Si el hueco
+    es corto, la velocidad para cruzarlo es física y en la mayoría de sus frames hay un candidato
+    (aunque débil) cerca de la recta que une los dos extremos, el balón siguió por ahí: se añaden
+    esos candidatos y los dos tramos pasan a ser uno. Sin evidencia, no se inventa nada.
+    """
+    if not tramos:
+        return []
+    sal = [list(tramos[0])]
+    for tr in tramos[1:]:
+        t0, x0, y0 = sal[-1][-1]
+        t1, x1, y1 = tr[0]
+        g = int(t1 - t0)
+        puntos = []
+        if 1 < g <= p.emp_hueco_max and np.hypot(x1 - x0, y1 - y0) / g <= p.vmax:
+            for t in range(int(t0) + 1, int(t1)):
+                c = P.get(t)
+                if c is None or not len(c):
+                    continue
+                c = c[c[:, 4] >= p.emp_p50_min]
+                f = (t - t0) / g
+                px, py = x0 + f * (x1 - x0), y0 + f * (y1 - y0)
+                d = np.hypot(c[:, 0] - px, c[:, 1] - py)
+                lejos = min(t - t0, t1 - t)
+                if len(d) and d.min() <= p.emp_radio + p.emp_crece * lejos:
+                    j = int(d.argmin())
+                    puntos.append((t, float(c[j, 0]), float(c[j, 1])))
+        if g > 1 and len(puntos) >= p.emp_evidencia * (g - 1):
+            sal[-1] = sal[-1] + puntos + list(tr)
+        else:
+            sal.append(list(tr))
+    return sal
