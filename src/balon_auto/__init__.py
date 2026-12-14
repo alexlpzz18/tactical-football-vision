@@ -9,6 +9,7 @@
 """
 
 from collections.abc import Iterable
+from dataclasses import replace
 
 import numpy as np
 
@@ -65,7 +66,7 @@ def rastrear(
 ) -> dict[int, tuple[float, float]]:
     """Posición del balón por frame, en píxeles de la imagen. Donde no lo ve claro, calla."""
     zona = campo.zona_de_juego(calibracion, p) if calibracion is not None else None
-    P, castigo, todas, encima = {}, {}, {}, {}
+    P, castigo, todas, encima, en_caja, fuera = {}, {}, {}, {}, {}, {}
     escala, a, b = 1.0, None, None
     for t, c in enumerate(frames):
         if a is not None:
@@ -79,8 +80,15 @@ def rastrear(
             # trayectoria (velocidad, alejamiento) es la que separa el balón del pie.
             cerca = campo.junto_a_persona(k[:, :2], cajas)
             k[cerca, 3] = np.maximum(k[cerca, 3], p.junto_mediana * k[cerca, 4])
-            if calibracion is not None and len(k):
-                mal = mal + p.fuera * campo.fuera_del_campo(calibracion, k[:, :2])
+            fuera_t = (
+                campo.fuera_del_campo(calibracion, k[:, :2])
+                if calibracion is not None and len(k)
+                else np.zeros(len(k), bool)
+            )
+            if len(k):
+                mal = mal + p.fuera * fuera_t
+            en_caja[t - 1] = campo.en_persona(k[:, :2], cajas)
+            fuera[t - 1] = fuera_t
             k[:, :2] *= escala * fps / FPS_REF  # a velocidades de referencia
             P[t - 1], castigo[t - 1], encima[t - 1] = k, mal, sobre
         a, b = b, c
@@ -94,7 +102,40 @@ def rastrear(
         if _sobre_cuerpo(tr, P, encima) < p.encima_min
         or not _pegado(tr, todas, vuelta, p)
     ]
-    tramos = trayectoria.extender(tramos, P, p)
+    ocupados = {
+        ti
+        for tr in trayectoria.extender(tramos, P, p)
+        for ti in range(int(tr[0][0]), int(tr[-1][0]) + 1)
+    }
+    tams = [
+        P[int(t)][int(np.hypot(P[int(t)][:, 0] - x, P[int(t)][:, 1] - y).argmin()), 5]
+        for tr in tramos
+        for t, x, y in tr
+    ]
+    tam_balon = float(np.median(tams)) if tams else p.p2_tam_ref
+    P2, cast2, caja2, fuera2 = {}, {}, {}, {}
+    for t, k in P.items():
+        if t in ocupados or not len(k):
+            continue
+        m = (k[:, 5] <= 1.35 * tam_balon) & (k[:, 6] <= 1.7)
+        if m.any():
+            P2[t] = k[m]
+            cast2[t] = p.persona * en_caja[t][m] + (3.0 * p.fuera) * fuera[t][m]
+            caja2[t] = en_caja[t][m]
+            fuera2[t] = fuera[t][m]
+    p2 = replace(
+        p,
+        inicio=p.p2_inicio,
+        aislamiento_neutro=p.p2_aislamiento,
+        lento=p.p2_lento,
+        v_neta=p.p2_v_neta,
+    )
+    extra = [
+        tr
+        for tr in trayectoria.seguir(P2, cast2, p2)
+        if trayectoria.confiable(tr, P2, caja2, fuera2, tam_balon, p)
+    ]
+    tramos = trayectoria.extender(sorted(tramos + extra, key=lambda tr: tr[0][0]), P, p)
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

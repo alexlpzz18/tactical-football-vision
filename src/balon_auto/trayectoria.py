@@ -83,6 +83,65 @@ def cribar(tramos: list, p: Parametros) -> list:
     return sal
 
 
+def confiable(
+    tr: list,
+    P: dict,
+    en_caja: dict,
+    fuera: dict,
+    tam_balon: float,
+    p: Parametros,
+) -> bool:
+    """Criba de confianza para pistas abiertas en segunda pasada con menor umbral."""
+    if len(tr) < p.min_puntos:
+        return False
+    pts = np.asarray(tr, float)
+    ts, xy = pts[:, 0].astype(int), pts[:, 1:3]
+    dur = int(ts[-1] - ts[0])
+    if dur <= 0 or len(tr) / (dur + 1) < p.p2_densidad_min:
+        return False
+    lejos = float(np.hypot(*(xy - xy[0]).T).max())
+    if lejos < p.p2_recorrido_min or lejos / dur < p.p2_v_neta:
+        return False
+    dts = np.diff(ts)
+    dxy = np.diff(xy, axis=0)
+    pasos = np.hypot(dxy[:, 0], dxy[:, 1])
+    if lejos / max(float(pasos.sum()), 1e-6) < p.p2_rectitud_min:
+        return False
+    v = dxy / dts[:, None]
+    if len(v) > 1:
+        dv = np.hypot(*np.diff(v, axis=0).T)
+        if float(np.median(dv)) > p.p2_acel_max:
+            return False
+        vn = np.hypot(v[:, 0], v[:, 1])
+        cos_t = (v[:-1, 0] * v[1:, 0] + v[:-1, 1] * v[1:, 1]) / (
+            vn[:-1] * vn[1:] + 1e-9
+        )
+        if float(np.median(np.clip(cos_t, -1.0, 1.0))) < p.p2_cos_min:
+            return False
+    isos, p50s, tams, ars = [], [], [], []
+    n_caja = n_fuera = 0
+    for ti, x, y in zip(ts, xy[:, 0], xy[:, 1]):
+        k = P[int(ti)]
+        j = int(np.hypot(k[:, 0] - x, k[:, 1] - y).argmin())
+        isos.append(k[j, 3])
+        p50s.append(k[j, 4])
+        tams.append(k[j, 5])
+        ars.append(k[j, 6])
+        n_caja += int(en_caja[int(ti)][j])
+        n_fuera += int(fuera[int(ti)][j])
+    if n_caja / len(tr) >= p.encima_min or n_fuera / len(tr) >= 0.5:
+        return False
+    if float(np.median(isos)) < p.p2_iso_min or float(np.median(p50s)) < p.p2_p50_min:
+        return False
+    tam_med = float(np.median(tams))
+    tam_cv = float(np.std(tams) / max(float(np.mean(tams)), 1e-6))
+    return (
+        tam_med <= p.p2_tam_rel_max * tam_balon
+        and tam_cv <= p.p2_tam_cv_max
+        and float(np.median(ars)) <= p.p2_aspecto_max
+    )
+
+
 def _extender_extremo(
     tr: list, P: dict, p: Parametros, paso: int, ocupados: set[int]
 ) -> list[tuple]:

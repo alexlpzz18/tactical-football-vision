@@ -45,3 +45,19 @@ class Parametros:
     ext_radio: float = 2.5  # radio del cono predictivo por frame (px de referencia)
     ext_aislamiento: float = 10.0  # aislamiento mínimo frente a la mediana del anillo
     ext_hueco_max: int = 1  # salto máximo en frames al extender un extremo
+    # segunda pasada: pistas más baratas con criba de confianza
+    p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada
+    p2_aislamiento: float = 2.0  # contraste neutro en segunda pasada
+    p2_lento: float = 0.3  # penalización de lo lento en segunda pasada
+    p2_v_neta: float = 0.35  # velocidad neta mínima (px ref/frame)
+    p2_recorrido_min: float = 8.0  # desplazamiento neto mínimo (px ref)
+    p2_densidad_min: float = 0.80  # fracción mínima de frames con detección
+    p2_rectitud_min: float = 0.75  # desplazamiento neto / camino recorrido
+    p2_acel_max: float = 0.75  # aceleración mediana máxima (px ref/frame²)
+    p2_cos_min: float = 0.70  # coseno mediano mínimo entre pasos seguidos
+    p2_iso_min: float = 3.0  # aislamiento mediano mínimo
+    p2_p50_min: float = 8.0  # aislamiento mediano frente a la mediana del anillo
+    p2_tam_rel_max: float = 1.25  # tamaño mediano máximo relativo al balón aprendido
+    p2_tam_cv_max: float = 0.20  # coeficiente de variación máximo del tamaño
+    p2_aspecto_max: float = 1.40  # relación de aspecto mediana máxima
+    p2_tam_ref: float = 3.5  # tamaño de respaldo (px ref) si no hay anclas

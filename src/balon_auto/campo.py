@@ -64,6 +64,15 @@ def sobre_persona(px: np.ndarray, cajas: np.ndarray) -> np.ndarray:
     ).any(1)
 
 
+def en_persona(px: np.ndarray, cajas: np.ndarray) -> np.ndarray:
+    """¿Cae dentro de la caja de alguien (incluidos piernas y pies)?"""
+    if not len(cajas) or not len(px):
+        return np.zeros(len(px), bool)
+    x, y = px[:, :1], px[:, 1:2]
+    x1, y1, x2, y2 = np.asarray(cajas, float)[:, :4].T
+    return ((x >= x1) & (x <= x2) & (y >= y1) & (y <= y2)).any(1)
+
+
 def junto_a_persona(
     px: np.ndarray, cajas: np.ndarray, holgura: float = 0.5
 ) -> np.ndarray:

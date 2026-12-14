@@ -13,8 +13,8 @@ def diferencia(antes: np.ndarray, ahora: np.ndarray, despues: np.ndarray) -> np.
 
 
 def candidatos(dif: np.ndarray, zona: np.ndarray | None, p: Parametros) -> np.ndarray:
-    """N×5: x, y, pico, aislamiento (pico frente al percentil 90 de su anillo) y el mismo frente
-    a la mediana del anillo, que aguanta un anillo medio ocupado por piernas en movimiento.
+    """N×7: x, y, pico, aislamiento (pico/p90 anillo), aislamiento frente a la mediana del anillo,
+    tamaño equivalente y relación de aspecto de la mancha (en px de referencia).
     """
     h, w = dif.shape
     e = w / ANCHO_REF
@@ -32,8 +32,10 @@ def candidatos(dif: np.ndarray, zona: np.ndarray | None, p: Parametros) -> np.nd
         alto = (v > v[r, r] * 0.5).astype(np.uint8)
         _, et, st, _ = cv2.connectedComponentsWithStats(alto, connectivity=8)
         k = et[r, r]
-        if max(st[k, cv2.CC_STAT_WIDTH], st[k, cv2.CC_STAT_HEIGHT]) > lado:
+        bw, bh = st[k, cv2.CC_STAT_WIDTH], st[k, cv2.CC_STAT_HEIGHT]
+        if max(bw, bh) > lado:
             continue
+        ba = st[k, cv2.CC_STAT_AREA]
         m = np.where(et == k, v, 0)
         s = m.sum()
         sal.append(
@@ -43,6 +45,8 @@ def candidatos(dif: np.ndarray, zona: np.ndarray | None, p: Parametros) -> np.nd
                 v[r, r],
                 v[r, r] / (np.percentile(v[anillo], 90) + 1.0),
                 v[r, r] / (np.percentile(v[anillo], 50) + 1.0),
+                float(np.sqrt(ba)) / e,
+                max(bw, bh) / max(min(bw, bh), 1),
             )
         )
-    return np.array(sal, float).reshape(-1, 5)
+    return np.array(sal, float).reshape(-1, 7)
