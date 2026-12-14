@@ -47,6 +47,15 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
     return bool(np.hypot(*np.std(rel, 0)) < p.pegado_max)
 
 
+def _sobre_cuerpo(tr: list, P: dict, encima: dict) -> float:
+    """Fracción de puntos del tramo que caen en la cabeza o el torso de alguien."""
+    n = 0
+    for t, x, y in tr:
+        k = P[int(t)]
+        n += bool(encima[int(t)][np.hypot(k[:, 0] - x, k[:, 1] - y).argmin()])
+    return n / len(tr)
+
+
 def rastrear(
     frames: Iterable[np.ndarray],
     calibracion=None,
@@ -56,14 +65,15 @@ def rastrear(
 ) -> dict[int, tuple[float, float]]:
     """Posición del balón por frame, en píxeles de la imagen. Donde no lo ve claro, calla."""
     zona = campo.zona_de_juego(calibracion, p) if calibracion is not None else None
-    P, castigo, todas = {}, {}, {}
+    P, castigo, todas, encima = {}, {}, {}, {}
     escala, a, b = 1.0, None, None
     for t, c in enumerate(frames):
         if a is not None:
             escala = ANCHO_REF / c.shape[1]
             k = movimiento.candidatos(movimiento.diferencia(a, b, c), zona, p)
             cajas = todas[t - 1] = _cajas(personas or {}, t - 1)
-            mal = p.persona * campo.sobre_persona(k[:, :2], cajas)
+            sobre = campo.sobre_persona(k[:, :2], cajas)
+            mal = p.persona * sobre
             # Junto a un cuerpo, el anillo se llena de piernas que se mueven: el percentil 90
             # mide la pierna, no el fondo. Ahí el aislamiento se mide contra la mediana; la
             # trayectoria (velocidad, alejamiento) es la que separa el balón del pie.
@@ -72,11 +82,18 @@ def rastrear(
             if calibracion is not None and len(k):
                 mal = mal + p.fuera * campo.fuera_del_campo(calibracion, k[:, :2])
             k[:, :2] *= escala * fps / FPS_REF  # a velocidades de referencia
-            P[t - 1], castigo[t - 1] = k, mal
+            P[t - 1], castigo[t - 1], encima[t - 1] = k, mal, sobre
         a, b = b, c
     tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p), p)
     vuelta = escala * fps / FPS_REF
-    tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p)]
+    # Solo se sospecha de un tramo que vive sobre cabezas o torsos: el balón conducido va
+    # pegado a la caja de su dueño, pero a sus pies, no encima.
+    tramos = [
+        tr
+        for tr in tramos
+        if _sobre_cuerpo(tr, P, encima) < p.encima_min
+        or not _pegado(tr, todas, vuelta, p)
+    ]
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

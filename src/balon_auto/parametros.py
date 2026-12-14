@@ -40,3 +40,4 @@ class Parametros:
     # criba de trayectorias
     v_neta: float = 0.5  # alejamiento mínimo del origen por frame
     min_puntos: int = 5
+    encima_min: float = 0.5  # fracción sobre cuerpos desde la que se mira si va pegado
