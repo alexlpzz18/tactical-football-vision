@@ -137,3 +137,9 @@ class Parametros:
     aereo_max_s: float = (
         0.8  # segundos seguidos máximos con la vertical fuera del campo
     )
+    aereo_grav_min_s: float = (
+        0.4  # duración mínima (s) de un tramo aéreo para exigir curvatura por gravedad
+    )
+    aereo_ay_min: float = (
+        0.05  # aceleración vertical mínima hacia abajo (px ref/frame²) en vuelo largo
+    )

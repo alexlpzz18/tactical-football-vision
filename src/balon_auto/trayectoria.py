@@ -595,7 +595,11 @@ def empalmar(
             tr_b = bwd + tr_b
         if g > 1:
             sal[-1] = sal[-1] + _reposo_en_hueco(sal[-1], tr_b, P, p, 1, tam, P_junto)
-        if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1:
+        _, _, f_sa = _esc_punto(P, int(sal[-1][-1][0]), sal[-1][-1][1], sal[-1][-1][2])
+        _, _, f_sb = _esc_punto(P, int(tr_b[0][0]), tr_b[0][1], tr_b[0][2])
+        if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1 and np.hypot(
+            tr_b[0][1] - sal[-1][-1][1], tr_b[0][2] - sal[-1][-1][2]
+        ) <= p.vmax * max(f_sa, f_sb):
             sal[-1] = sal[-1] + tr_b
         else:
             sal.append(tr_b)
@@ -651,28 +655,58 @@ def extender_bordes(
     return sal
 
 
-def sin_vuelos_largos(tramos: list, fuera: list, max_frames: int) -> list:
-    """Quita los tramos seguidos de una pista cuya vertical cae fuera del campo demasiado rato.
+def _vuelo_valido(
+    racha: list,
+    max_frames: int,
+    grav_min_frames: int,
+    ay_min: float,
+    escala_ay: float,
+) -> bool:
+    """¿Una racha aérea cumple duración máxima y curvatura por gravedad (+y hacia abajo)?"""
+    if not racha:
+        return True
+    dur = int(racha[-1][0]) - int(racha[0][0]) + 1
+    if dur > max_frames:
+        return False
+    if dur >= grav_min_frames and len(racha) >= 5:
+        arr = np.asarray(racha, float)
+        c2 = float(np.polyfit(arr[:, 0] - arr[0, 0], arr[:, 2], 2)[0])
+        if 2.0 * c2 * escala_ay < ay_min:
+            return False
+    return True
 
-    `fuera[i][j]` dice si el punto j de la pista i pisa fuera del campo (más su margen). Ahí
-    el balón solo puede estar en el aire, y la gravedad lo baja en menos de `max_frames`: lo
-    que se queda más tiempo es un pájaro o un objeto lejano. La pista se parte por ese tramo.
+
+def sin_vuelos_largos(
+    tramos: list,
+    fuera: list,
+    max_frames: int,
+    grav_min_frames: int = 10,
+    ay_min: float = 0.05,
+    escala_ay: float = 1.0,
+) -> list:
+    """Exige física de balón en el aire a los tramos cuya vertical cae fuera del campo.
+
+    Una pista sin contacto con el césped (`all(fuera)`) se descarta; dentro de una pista que
+    pisa el campo, cada excursión aérea debe durar `<= max_frames` frames reales y, a partir
+    de `grav_min_frames`, mostrar curvatura hacia abajo por gravedad.
     """
     sal = []
     for tr, fu in zip(tramos, fuera):
+        if bool(np.all(fu)):
+            continue
         trozo, racha = [], []
         for punto, f in zip(tr, fu):
             if f:
                 racha.append(punto)
                 continue
-            if len(racha) <= max_frames:
+            if _vuelo_valido(racha, max_frames, grav_min_frames, ay_min, escala_ay):
                 trozo += racha
             elif trozo:
                 sal.append(trozo)
                 trozo = []
             racha = []
             trozo.append(punto)
-        if len(racha) <= max_frames:
+        if _vuelo_valido(racha, max_frames, grav_min_frames, ay_min, escala_ay):
             trozo += racha
         if trozo:
             sal.append(trozo)

@@ -131,11 +131,15 @@ def rastrear(
         if _sobre_cuerpo(tr, P, encima) < p.encima_min
         or not _pegado(tr, todas, vuelta, p)
     ]
-    ocupados = {
-        ti
-        for tr in trayectoria.extender(tramos, P, p)
-        for ti in range(int(tr[0][0]), int(tr[-1][0]) + 1)
-    }
+    ext1 = trayectoria.extender(tramos, P, p)
+    if calibracion is not None:
+        vivas = [
+            not campo.fuera_del_campo(calibracion, np.array(tr)[:, 1:] / vuelta).all()
+            for tr in ext1
+        ]
+        tramos = [tr for tr, ok in zip(tramos, vivas) if ok]
+        ext1 = [tr for tr, ok in zip(ext1, vivas) if ok]
+    ocupados = {ti for tr in ext1 for ti in range(int(tr[0][0]), int(tr[-1][0]) + 1)}
     tams = [
         P[int(t)][int(np.hypot(P[int(t)][:, 0] - x, P[int(t)][:, 1] - y).argmin()), 5]
         for tr in tramos
@@ -188,6 +192,9 @@ def rastrear(
                 for tr in tramos
             ],
             int(round(p.aereo_max_s * fps)),
+            int(round(p.aereo_grav_min_s * fps)),
+            p.aereo_ay_min,
+            fps / FPS_REF,
         )
     return {
         t: (x / vuelta, y / vuelta)
