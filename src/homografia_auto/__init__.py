@@ -78,6 +78,11 @@ def calibrar(entrada, modalidad: str, png: str | Path | None = None) -> Calibrac
         )
         for g in grupos
     ]
+    if len(grupos) > 1:
+        # La unión también compite: si el color parte un mismo campo (sombra,
+        # desgaste), ningún grupo suelto lo contiene entero.
+        grupos.append(rayas)
+        escenas.append(ajuste.escena(resp, rayas, cesped))
     sols = ajuste.buscar(escenas, modalidad)
     s = sols[0] if sols else None
     e = escenas[s.grupo] if s is not None else escenas[0]
