@@ -176,4 +176,5 @@ def rastrear(
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()
+        if campo.en_zona(zona, x / vuelta, y / vuelta)
     }

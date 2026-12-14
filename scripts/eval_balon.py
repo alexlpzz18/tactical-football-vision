@@ -2,6 +2,8 @@
 
     python scripts/eval_balon.py
 
+Lee los frames del .mp4 original (cortes sin recomprimir en data/balon_eval), nunca JPEG. Además de
+los 3 clips etiquetados hay 5 parones sin balón en juego: ahí, y fuera del campo, todo es FP.
 Score = 75·recall(≤10 px) + 25·continuidad − 1 por cada FP o salto imposible − CPU de más.
 Última línea: {"score", "summary", "image"}. Detalle en outputs/balon_auto/eval/.
 """

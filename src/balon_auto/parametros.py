@@ -23,7 +23,7 @@ class Parametros:
         0.7  # suelo adimensional de localización para aceleración y radios
     )
     # volumen de juego
-    margen_campo: float = 3.0  # metros alrededor del campo
+    margen_campo: float = 1.0  # metros alrededor del campo
     altura_max: float = 12.0  # metros de altura del balón
     # trayectoria
     vmax: float = 15.0  # velocidad máxima entre candidatos enlazados

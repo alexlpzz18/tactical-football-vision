@@ -21,22 +21,45 @@ def proyectar_3d(cal, xyz: np.ndarray) -> np.ndarray:
 
 
 def zona_de_juego(cal, p: Parametros) -> np.ndarray:
-    """Máscara de los píxeles donde cae el prisma campo + margen × altura máxima."""
+    """Máscara donde puede haber balón: el césped + margen, levantado hasta la altura máxima.
+
+    Se levanta solo hacia arriba y sin engordar los bordes: justo debajo de la banda cercana
+    está el público, y sus cabezas se mueven como un balón.
+    """
     w, h = cal.tamano
-    m = p.margen_campo
-    g = np.meshgrid(
-        np.arange(-m, cal.largo + m, 0.5),
-        np.arange(-m, cal.ancho + m, 0.5),
-        np.linspace(0, p.altura_max, 13),
+    m, n = p.margen_campo, 200
+    u = np.linspace(0, 1, n)
+    x0, x1, y0, y1 = -m, cal.largo + m, -m, cal.ancho + m
+    esquinas = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]])
+    suelo = np.vstack(
+        [a + (b - a) * u[:, None] for a, b in zip(esquinas[:-1], esquinas[1:])]
     )
-    px = proyectar_3d(cal, np.column_stack([a.ravel() for a in g]))
-    radio = max(2, round(w / 80))
-    px = px[np.isfinite(px).all(1)]
-    dentro = (np.abs(px - [w / 2, h / 2]) < [w / 2 + radio, h / 2 + radio]).all(1)
     zona = np.zeros((h, w), np.uint8)
-    for x, y in np.unique((px[dentro] / 4).astype(int), axis=0) * 4:
-        cv2.circle(zona, (int(x), int(y)), radio, 1, -1)
+    antes = None
+    for z in np.arange(0, p.altura_max + 0.01, 0.25):
+        px = proyectar_3d(cal, np.column_stack([suelo, np.full(len(suelo), z)]))
+        bien = np.isfinite(px).all(1)
+        px = np.where(bien[:, None], np.clip(px, -4 * w, 4 * w), 0).astype(np.int32)
+        if antes is None:
+            if bien.all():
+                cv2.fillPoly(zona, [px], 1)
+        else:  # paredes del prisma entre la altura anterior y esta
+            abajo, ok = antes
+            for i in range(len(px)):
+                j = (i + 1) % len(px)
+                if bien[i] and bien[j] and ok[i] and ok[j]:
+                    cara = np.array([px[i], px[j], abajo[j], abajo[i]])
+                    cv2.fillConvexPoly(zona, cv2.convexHull(cara), 1)
+        antes = px, bien
     return zona
+
+
+def en_zona(zona: np.ndarray | None, x: float, y: float) -> bool:
+    """¿La posición cae dentro de la máscara? Sin calibración no hay máscara: todo vale."""
+    if zona is None:
+        return True
+    i, j = int(round(y)), int(round(x))
+    return 0 <= i < zona.shape[0] and 0 <= j < zona.shape[1] and bool(zona[i, j])
 
 
 def fuera_del_campo(cal, px: np.ndarray, margen: float = 2.0) -> np.ndarray:
