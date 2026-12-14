@@ -69,3 +69,18 @@ class Parametros:
     emp_crece: float = 0.5  # cuánto crece el radio por frame de distancia al extremo
     emp_p50_min: float = 3.0  # aislamiento mínimo frente a la mediana del anillo
     emp_evidencia: float = 0.5  # fracción mínima de frames del hueco con candidato
+    emp_parcial_hueco_max: int = (
+        60  # hueco máximo para extender extremos hacia el otro tramo
+    )
+    emp_paso_radio: float = (
+        2.0  # radio por frame para paso continuo dentro del hueco (px ref)
+    )
+    emp_paso_vel_max: float = (
+        3.0  # desviación máxima frente a la velocidad local en paso 1
+    )
+    emp_salto_max: int = 5  # salto máximo en frames sobre oclusión breve en hueco corto
+    emp_salto_p50: float = 8.0  # aislamiento mínimo (mediana) para un salto de >1 frame
+    emp_salto_dv: float = (
+        1.5  # discrepancia máxima de velocidad en un salto (px ref/frame)
+    )
+    emp_tam_rel: float = 1.5  # tamaño máximo de mancha relativo al balón en saltos

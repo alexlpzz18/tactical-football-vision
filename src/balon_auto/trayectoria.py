@@ -142,17 +142,24 @@ def confiable(
     )
 
 
-def _extender_extremo(
-    tr: list, P: dict, p: Parametros, paso: int, ocupados: set[int]
-) -> list[tuple]:
-    """Extiende un extremo (`paso=-1` atrás o `+1` adelante) dentro del cono predictivo."""
+def _vel_extremo(tr: list, paso: int) -> tuple[float, float] | None:
+    """Velocidad media en los extremos de un tramo (`paso=-1` inicio o `+1` fin)."""
     m = min(len(tr), 5)
     ventana = tr[:m] if paso < 0 else tr[-m:]
     dt = ventana[-1][0] - ventana[0][0]
     if dt <= 0:
+        return None
+    return (ventana[-1][1] - ventana[0][1]) / dt, (ventana[-1][2] - ventana[0][2]) / dt
+
+
+def _extender_extremo(
+    tr: list, P: dict, p: Parametros, paso: int, ocupados: set[int]
+) -> list[tuple]:
+    """Extiende un extremo (`paso=-1` atrás o `+1` adelante) dentro del cono predictivo."""
+    vel = _vel_extremo(tr, paso)
+    if vel is None:
         return []
-    vx = (ventana[-1][1] - ventana[0][1]) / dt
-    vy = (ventana[-1][2] - ventana[0][2]) / dt
+    vx, vy = vel
     if np.hypot(vx, vy) < p.v_neta:
         return []
     t_cur, x_cur, y_cur = tr[0] if paso < 0 else tr[-1]
@@ -219,20 +226,123 @@ def rellenar(tramos: list) -> dict[int, tuple[float, float]]:
     return sal
 
 
-def empalmar(tramos: list, P: dict, p: Parametros) -> list:
+def _extender_en_hueco(
+    tr_src: list,
+    tr_dst: list,
+    P: dict,
+    p: Parametros,
+    paso: int,
+    tam_balon: float,
+) -> list[tuple]:
+    """Extiende un extremo de `tr_src` hacia `tr_dst` dentro del hueco que los separa."""
+    t_cur, x_cur, y_cur = tr_src[-1] if paso > 0 else tr_src[0]
+    t_dst, x_dst, y_dst = tr_dst[0] if paso > 0 else tr_dst[-1]
+    t_cur, t_dst = int(t_cur), int(t_dst)
+    g_tot = abs(t_dst - t_cur)
+    if (
+        g_tot <= 1
+        or g_tot > p.emp_parcial_hueco_max
+        or np.hypot(x_dst - x_cur, y_dst - y_cur) / g_tot > p.vmax
+    ):
+        return []
+    vel = _vel_extremo(tr_src, paso)
+    if vel is None:
+        return []
+    vx, vy = vel
+    t0_orig, x0_orig, y0_orig = t_cur, x_cur, y_cur
+    salto_max = p.emp_salto_max if g_tot <= p.emp_hueco_max else 1
+    extra = []
+    while True:
+        rem = abs(t_dst - t_cur)
+        if rem <= 1:
+            break
+        v_rem_x = (x_dst - x_cur) / (t_dst - t_cur)
+        v_rem_y = (y_dst - y_cur) / (t_dst - t_cur)
+        hallado = False
+        for dt in range(1, min(salto_max, rem - 1) + 1):
+            t_sig = t_cur + paso * dt
+            c = P.get(t_sig)
+            if c is None or not len(c):
+                continue
+            p50_min = p.emp_p50_min if dt == 1 else p.emp_salto_p50
+            mask = c[:, 4] >= p50_min
+            if dt > 1:
+                mask &= c[:, 5] <= p.emp_tam_rel * tam_balon
+            cand = c[mask]
+            if not len(cand):
+                continue
+            f = abs(t_sig - t0_orig) / g_tot
+            lox = x0_orig + f * (x_dst - x0_orig)
+            loy = y0_orig + f * (y_dst - y0_orig)
+            dl = np.hypot(cand[:, 0] - lox, cand[:, 1] - loy)
+            radio_lin = p.emp_radio + p.emp_crece * abs(t_sig - t0_orig)
+            if dt == 1:
+                pvx, pvy = x_cur + paso * vx, y_cur + paso * vy
+                pcx, pcy = x_cur + paso * v_rem_x, y_cur + paso * v_rem_y
+                dv = np.hypot(cand[:, 0] - pvx, cand[:, 1] - pvy)
+                dc = np.hypot(cand[:, 0] - pcx, cand[:, 1] - pcy)
+                dmin = np.minimum(dv, dc)
+                j = int(dmin.argmin())
+                if (
+                    dmin[j] > p.emp_paso_radio
+                    or dv[j] > p.emp_paso_vel_max
+                    or dl[j] > radio_lin
+                ):
+                    continue
+                qx, qy = float(cand[j, 0]), float(cand[j, 1])
+                vsx, vsy = paso * (qx - x_cur), paso * (qy - y_cur)
+                if np.hypot(vsx, vsy) > p.vmax:
+                    continue
+            else:
+                vsx_all = paso * (cand[:, 0] - x_cur) / dt
+                vsy_all = paso * (cand[:, 1] - y_cur) / dt
+                sp_all = np.hypot(vsx_all, vsy_all)
+                err_v = np.hypot(vsx_all - vx, vsy_all - vy)
+                err_c = np.hypot(vsx_all - v_rem_x, vsy_all - v_rem_y)
+                dot_v = vsx_all * vx + vsy_all * vy
+                dot_c = vsx_all * v_rem_x + vsy_all * v_rem_y
+                ok = (
+                    (sp_all >= p.v_neta)
+                    & (sp_all <= p.vmax)
+                    & (err_v <= p.emp_salto_dv)
+                    & (err_c <= p.emp_salto_dv)
+                    & (dot_v > 0)
+                    & (dot_c > 0)
+                    & (dl <= radio_lin)
+                )
+                if not ok.any():
+                    continue
+                idxs = np.flatnonzero(ok)
+                j = int(idxs[np.argmin(err_v[idxs] + err_c[idxs])])
+                qx, qy = float(cand[j, 0]), float(cand[j, 1])
+                vsx, vsy = float(vsx_all[j]), float(vsy_all[j])
+            extra.append((t_sig, qx, qy))
+            vx = 0.6 * vx + 0.4 * vsx
+            vy = 0.6 * vy + 0.4 * vsy
+            t_cur, x_cur, y_cur = t_sig, qx, qy
+            hallado = True
+            break
+        if not hallado:
+            break
+    return extra if paso > 0 else extra[::-1]
+
+
+def empalmar(
+    tramos: list, P: dict, p: Parametros, tam_balon: float | None = None
+) -> list:
     """Une dos tramos seguidos si el hueco entre ellos tiene evidencia a lo largo de la recta.
 
-    El balón se pierde junto a un jugador o en un golpeo y reaparece más adelante. Si el hueco
-    es corto, la velocidad para cruzarlo es física y en la mayoría de sus frames hay un candidato
-    (aunque débil) cerca de la recta que une los dos extremos, el balón siguió por ahí: se añaden
-    esos candidatos y los dos tramos pasan a ser uno. Sin evidencia, no se inventa nada.
+    Si el hueco completo no alcanza la evidencia mínima (por una oclusión parcial), extiende
+    ambos extremos hacia el tramo opuesto solo por donde hay candidatos consistentes.
     """
     if not tramos:
         return []
+    tam = p.p2_tam_ref if tam_balon is None else tam_balon
     sal = [list(tramos[0])]
     for tr in tramos[1:]:
+        tr_b = list(tr)
         t0, x0, y0 = sal[-1][-1]
-        t1, x1, y1 = tr[0]
+        t1, x1, y1 = tr_b[0]
         g = int(t1 - t0)
         puntos = []
         if 1 < g <= p.emp_hueco_max and np.hypot(x1 - x0, y1 - y0) / g <= p.vmax:
@@ -249,7 +359,16 @@ def empalmar(tramos: list, P: dict, p: Parametros) -> list:
                     j = int(d.argmin())
                     puntos.append((t, float(c[j, 0]), float(c[j, 1])))
         if g > 1 and len(puntos) >= p.emp_evidencia * (g - 1):
-            sal[-1] = sal[-1] + puntos + list(tr)
+            sal[-1] = sal[-1] + puntos + tr_b
+            continue
+        fwd = _extender_en_hueco(sal[-1], tr_b, P, p, 1, tam)
+        if fwd:
+            sal[-1] = sal[-1] + fwd
+        bwd = _extender_en_hueco(tr_b, sal[-1], P, p, -1, tam)
+        if bwd:
+            tr_b = bwd + tr_b
+        if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1:
+            sal[-1] = sal[-1] + tr_b
         else:
-            sal.append(list(tr))
+            sal.append(tr_b)
     return sal
