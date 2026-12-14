@@ -129,3 +129,8 @@ class Parametros:
     rep_nucleo_radio: float = (
         2.5  # distancia máxima a núcleo compacto en reposo continuo (px ref)
     )
+    # vuelo: una pista cuya vertical no pisa el césped solo puede ser un balón en el aire, y un
+    # vuelo dura poco. Los pájaros y objetos sobre casas y muros se quedan ahí segundos.
+    aereo_max_s: float = (
+        0.8  # segundos seguidos máximos con la vertical fuera del campo
+    )

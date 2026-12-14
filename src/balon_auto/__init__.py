@@ -173,6 +173,15 @@ def rastrear(
         tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
     )
     tramos = trayectoria.sostener(tramos, n_frames, p)
+    if calibracion is not None:
+        tramos = trayectoria.sin_vuelos_largos(
+            tramos,
+            [
+                campo.fuera_del_campo(calibracion, np.array(tr)[:, 1:] / vuelta)
+                for tr in tramos
+            ],
+            int(round(p.aereo_max_s * fps)),
+        )
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

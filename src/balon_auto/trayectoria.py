@@ -649,3 +649,31 @@ def extender_bordes(
                     cur = [pt] + cur if paso < 0 else cur + [pt]
         sal.append(cur)
     return sal
+
+
+def sin_vuelos_largos(tramos: list, fuera: list, max_frames: int) -> list:
+    """Quita los tramos seguidos de una pista cuya vertical cae fuera del campo demasiado rato.
+
+    `fuera[i][j]` dice si el punto j de la pista i pisa fuera del campo (más su margen). Ahí
+    el balón solo puede estar en el aire, y la gravedad lo baja en menos de `max_frames`: lo
+    que se queda más tiempo es un pájaro o un objeto lejano. La pista se parte por ese tramo.
+    """
+    sal = []
+    for tr, fu in zip(tramos, fuera):
+        trozo, racha = [], []
+        for punto, f in zip(tr, fu):
+            if f:
+                racha.append(punto)
+                continue
+            if len(racha) <= max_frames:
+                trozo += racha
+            elif trozo:
+                sal.append(trozo)
+                trozo = []
+            racha = []
+            trozo.append(punto)
+        if len(racha) <= max_frames:
+            trozo += racha
+        if trozo:
+            sal.append(trozo)
+    return sal
