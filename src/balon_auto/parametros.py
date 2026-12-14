@@ -48,6 +48,15 @@ class Parametros:
     pegado_cobertura: float = (
         0.8  # fracción mínima del tramo con caja para juzgar si va pegado
     )
+    pegado_sombra_dist: float = (
+        1.5  # distancia máxima (en alturas de caja) para sombras rígidas de un jugador
+    )
+    pegado_sombra_max: float = (
+        0.12  # dispersión máxima (en alturas de caja) de una sombra junto al jugador
+    )
+    giro_cos_max: float = (
+        -0.75  # coseno por debajo del cual un giro brusco parte la pista antes de _pegado
+    )
     junto_mediana: float = (
         0.4  # peso del aislamiento frente a la mediana junto a un cuerpo
     )
@@ -79,6 +88,9 @@ class Parametros:
         0.85  # coseno mínimo al extender sobre núcleo en cabeza o torso
     )
     # segunda pasada: pistas más baratas con criba de confianza
+    p2_min_puntos: int = (
+        8  # puntos mínimos en segunda pasada (evita ráfagas breves de manos o sombras)
+    )
     p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada
     p2_aislamiento: float = 2.0  # contraste neutro en segunda pasada
     p2_lento: float = 0.3  # penalización de lo lento en segunda pasada

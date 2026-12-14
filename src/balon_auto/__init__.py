@@ -33,7 +33,7 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
     """¿El tramo se mueve CON una persona? Un pie, un brazo o una cabeza guardan una posición
     casi fija respecto a la caja de su dueño; el balón, aunque vaya pegado al pie, no.
     """
-    rel = []
+    rel, d_max = [], 0.0
     for t, x, y in tr:
         c = todas.get(int(t), np.zeros((0, 4)))
         if not len(c):
@@ -43,12 +43,16 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
         cx, al = (c[:, 0] + c[:, 2]) / 2, c[:, 3] - c[:, 1]
         d = np.hypot(q[0] - cx, q[1] - c[:, 3]) / al
         j = d.argmin()
-        if d[j] > 1.0:
+        if d[j] > p.pegado_sombra_dist:
             return False
+        d_max = max(d_max, float(d[j]))
         rel.append([(q[0] - cx[j]) / al[j], (q[1] - c[j, 3]) / al[j]])
     if len(rel) < p.pegado_cobertura * len(tr):
         return False
-    return bool(np.hypot(*np.std(rel, 0)) < p.pegado_max)
+    if len(rel) < 2:
+        return d_max <= 1.0
+    lim = p.pegado_max if d_max <= 1.0 else p.pegado_sombra_max
+    return bool(np.hypot(*np.std(rel, 0)) < lim)
 
 
 def _sobre_cuerpo(tr: list, P: dict, encima: dict) -> float:
@@ -183,6 +187,7 @@ def rastrear(
     # Con el juego parado, lo que se mueve suele ser el pie o la sombra de alguien: una pista
     # que conserva su posición respecto a la caja de una persona durante TODO su recorrido es
     # parte de esa persona, esté donde esté de su cuerpo.
+    tramos = trayectoria.separar_giros(tramos, p)
     tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p)]
     if calibracion is not None:
         tramos = trayectoria.sin_vuelos_largos(
@@ -195,6 +200,7 @@ def rastrear(
             int(round(p.aereo_grav_min_s * fps)),
             p.aereo_ay_min,
             fps / FPS_REF,
+            p.min_puntos,
         )
     return {
         t: (x / vuelta, y / vuelta)

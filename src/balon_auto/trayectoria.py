@@ -120,7 +120,7 @@ def confiable(
     p: Parametros,
 ) -> bool:
     """Criba de confianza para pistas abiertas en segunda pasada con menor umbral."""
-    if len(tr) < p.min_puntos:
+    if len(tr) < p.p2_min_puntos:
         return False
     pts = np.asarray(tr, float)
     ts, xy = pts[:, 0].astype(int), pts[:, 1:3]
@@ -655,6 +655,36 @@ def extender_bordes(
     return sal
 
 
+def separar_giros(tramos: list, p: Parametros) -> list:
+    """Parte un tramo en giros bruscos (~180 grados) antes de comprobar si va pegado a un cuerpo."""
+    sal = []
+    for tr in tramos:
+        if len(tr) < 3:
+            sal.append(tr)
+            continue
+        cur = []
+        for pt in tr:
+            if len(cur) >= 2:
+                dt0 = cur[-1][0] - cur[-2][0]
+                dt1 = pt[0] - cur[-1][0]
+                if dt0 > 0 and dt1 > 0:
+                    vx0 = (cur[-1][1] - cur[-2][1]) / dt0
+                    vy0 = (cur[-1][2] - cur[-2][2]) / dt0
+                    vx1 = (pt[1] - cur[-1][1]) / dt1
+                    vy1 = (pt[2] - cur[-1][2]) / dt1
+                    n0, n1 = float(np.hypot(vx0, vy0)), float(np.hypot(vx1, vy1))
+                    if n0 > 1e-6 and n1 > 1e-6:
+                        cos_v = (vx0 * vx1 + vy0 * vy1) / (n0 * n1)
+                        if cos_v < p.giro_cos_max:
+                            sal.append(cur)
+                            cur = [pt]
+                            continue
+            cur.append(pt)
+        if cur:
+            sal.append(cur)
+    return sal
+
+
 def _vuelo_valido(
     racha: list,
     max_frames: int,
@@ -683,6 +713,7 @@ def sin_vuelos_largos(
     grav_min_frames: int = 10,
     ay_min: float = 0.05,
     escala_ay: float = 1.0,
+    min_puntos: int = 1,
 ) -> list:
     """Exige física de balón en el aire a los tramos cuya vertical cae fuera del campo.
 
@@ -694,20 +725,24 @@ def sin_vuelos_largos(
     for tr, fu in zip(tramos, fuera):
         if bool(np.all(fu)):
             continue
-        trozo, racha = [], []
+        trozo, racha, cortado = [], [], False
         for punto, f in zip(tr, fu):
             if f:
                 racha.append(punto)
                 continue
             if _vuelo_valido(racha, max_frames, grav_min_frames, ay_min, escala_ay):
                 trozo += racha
-            elif trozo:
-                sal.append(trozo)
+            else:
+                cortado = True
+                if trozo and len(trozo) >= min_puntos:
+                    sal.append(trozo)
                 trozo = []
             racha = []
             trozo.append(punto)
         if _vuelo_valido(racha, max_frames, grav_min_frames, ay_min, escala_ay):
             trozo += racha
-        if trozo:
+        elif racha:
+            cortado = True
+        if trozo and (not cortado or len(trozo) >= min_puntos):
             sal.append(trozo)
     return sal
