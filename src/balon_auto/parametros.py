@@ -14,6 +14,9 @@ FPS_REF = 25.0
 class Parametros:
     # candidatos
     umbral: float = 5.0  # diferencia mínima entre frames (niveles de gris)
+    ruido_p99: float = (
+        2.5  # umbral mínimo = este factor × p99 de la diferencia del frame
+    )
     lado_max: float = 9.0  # lado máximo de la mancha a media altura
     # modelo físico en metros (escala local de la calibración)
     escala_ref: float = (
