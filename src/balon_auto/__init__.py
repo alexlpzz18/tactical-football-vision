@@ -173,6 +173,10 @@ def rastrear(
         tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
     )
     tramos = trayectoria.sostener(tramos, n_frames, p)
+    # Con el juego parado, lo que se mueve suele ser el pie o la sombra de alguien: una pista
+    # que conserva su posición respecto a la caja de una persona durante TODO su recorrido es
+    # parte de esa persona, esté donde esté de su cuerpo.
+    tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p)]
     if calibracion is not None:
         tramos = trayectoria.sin_vuelos_largos(
             tramos,
