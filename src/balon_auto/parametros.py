@@ -36,7 +36,9 @@ class Parametros:
     hueco: float = 0.3  # coste por frame saltado
     lento: float = 1.5  # penalización de lo casi parado
     v_lento: float = 1.5
-    persona: float = 1.0  # penalización sobre cabeza o torso
+    persona: float = (
+        1.6  # penalización sobre cabeza o torso (pistas paralelas al balón)
+    )
     pegado_max: float = (
         0.25  # dispersión (en alturas de caja) por debajo de la cual es un cuerpo
     )
