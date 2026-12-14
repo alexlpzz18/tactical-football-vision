@@ -41,3 +41,7 @@ class Parametros:
     v_neta: float = 0.5  # alejamiento mínimo del origen por frame
     min_puntos: int = 5
     encima_min: float = 0.5  # fracción sobre cuerpos desde la que se mira si va pegado
+    # extensión predictiva
+    ext_radio: float = 2.5  # radio del cono predictivo por frame (px de referencia)
+    ext_aislamiento: float = 10.0  # aislamiento mínimo frente a la mediana del anillo
+    ext_hueco_max: int = 1  # salto máximo en frames al extender un extremo

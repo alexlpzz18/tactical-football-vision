@@ -94,6 +94,7 @@ def rastrear(
         if _sobre_cuerpo(tr, P, encima) < p.encima_min
         or not _pegado(tr, todas, vuelta, p)
     ]
+    tramos = trayectoria.extender(tramos, P, p)
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

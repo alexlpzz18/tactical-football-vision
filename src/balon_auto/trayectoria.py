@@ -83,6 +83,69 @@ def cribar(tramos: list, p: Parametros) -> list:
     return sal
 
 
+def _extender_extremo(
+    tr: list, P: dict, p: Parametros, paso: int, ocupados: set[int]
+) -> list[tuple]:
+    """Extiende un extremo (`paso=-1` atrás o `+1` adelante) dentro del cono predictivo."""
+    m = min(len(tr), 5)
+    ventana = tr[:m] if paso < 0 else tr[-m:]
+    dt = ventana[-1][0] - ventana[0][0]
+    if dt <= 0:
+        return []
+    vx = (ventana[-1][1] - ventana[0][1]) / dt
+    vy = (ventana[-1][2] - ventana[0][2]) / dt
+    if np.hypot(vx, vy) < p.v_neta:
+        return []
+    t_cur, x_cur, y_cur = tr[0] if paso < 0 else tr[-1]
+    t_cur = int(t_cur)
+    extra = []
+    while True:
+        hallado = False
+        for g in range(1, p.ext_hueco_max + 1):
+            t_sig = t_cur + paso * g
+            if t_sig in ocupados:
+                break
+            c = P.get(t_sig)
+            if c is None or not len(c):
+                continue
+            cand = c[c[:, 4] >= p.ext_aislamiento]
+            if not len(cand):
+                continue
+            px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
+            d = np.hypot(cand[:, 0] - px, cand[:, 1] - py)
+            j = int(d.argmin())
+            if d[j] > p.ext_radio * (1.0 + 0.5 * (g - 1)):
+                continue
+            qx, qy = float(cand[j, 0]), float(cand[j, 1])
+            vsx, vsy = paso * (qx - x_cur) / g, paso * (qy - y_cur) / g
+            if not (p.v_neta <= np.hypot(vsx, vsy) <= p.vmax):
+                continue
+            extra.append((t_sig, qx, qy))
+            t0, t1 = min(t_cur, t_sig), max(t_cur, t_sig)
+            ocupados.update(range(t0, t1 + 1))
+            vx = 0.6 * vx + 0.4 * vsx
+            vy = 0.6 * vy + 0.4 * vsy
+            t_cur, x_cur, y_cur = t_sig, qx, qy
+            hallado = True
+            break
+        if not hallado:
+            break
+    return extra
+
+
+def extender(tramos: list, P: dict, p: Parametros) -> list:
+    """Segunda pasada: rescata candidatos poco contrastados en el cono de tramos confirmados."""
+    ocupados: set[int] = set()
+    for tr in tramos:
+        ocupados.update(range(int(tr[0][0]), int(tr[-1][0]) + 1))
+    sal = []
+    for tr in tramos:
+        atras = _extender_extremo(tr, P, p, -1, ocupados)
+        adelante = _extender_extremo(tr, P, p, 1, ocupados)
+        sal.append(atras[::-1] + tr + adelante)
+    return sal
+
+
 def rellenar(tramos: list) -> dict[int, tuple[float, float]]:
     """Frame → (x, y), con los huecos internos en línea recta."""
     sal = {}
