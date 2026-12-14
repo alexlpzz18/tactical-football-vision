@@ -5,8 +5,9 @@ import numpy as np
 from src.homografia_auto import ajuste, camara, modelo
 
 # Logística: término independiente, apoyo, raya explicada, marcas de escala, ventaja sobre la
-# 2.ª solución
-PESOS = np.array([-9.0, 6.0, 4.0, 3.0, 3.0])
+# 2.ª solución. Las condiciones necesarias de abajo ya hunden las soluciones malas (logit < -4);
+# el término independiente solo decide cuánto se fía de una que las cumple todas.
+PESOS = np.array([-8.0, 6.0, 4.0, 3.0, 3.0])
 # Cámara rasante: por debajo de esta altura (m) el campo se ve casi de canto y un píxel del fondo
 # abarca metros, así que no se puede prometer < 1 m. Es también la firma de la búsqueda que aplasta
 # el campo contra el horizonte (cámara a 1-2 m). Cada metro por debajo resta H_PESO al logit.
