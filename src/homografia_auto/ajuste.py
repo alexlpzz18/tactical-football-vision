@@ -603,18 +603,22 @@ def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
     return sal
 
 
-def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion:
+def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3, 2)) -> Solucion:
     """Ajuste fino: cada marca a su cresta más cercana, medido en la normal.
 
     Un radio grande puede enganchar una marca a la raya paralela de al lado y arrastrar
     el campo entero. Por eso cada etapa se juzga con el coste global (todas las rayas,
-    en las dos direcciones) y se devuelve la mejor etapa refinada, no la última.
+    en las dos direcciones) y se devuelve la mejor etapa refinada, no la última. Cada etapa
+    parte de la MEJOR hasta ahora: si un radio se enganchó a la paralela, el siguiente no
+    hereda ese desvío.
     """
     tau = 0.005 * e.w
     # Sin etapa previa: toda solución pasa al menos por un radio, para que una cámara mala
     # no conserve un coste sin refinar que la ponga por delante de las refinadas.
     mejor, c_mejor = s, np.inf
     for r in radios:
+        if np.isfinite(c_mejor):
+            s = mejor
         obs = [
             (k, t[h], c[h], n[h])
             for k, (t, _p, c, n, h) in enganchar(s, e, r).items()
