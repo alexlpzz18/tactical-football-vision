@@ -37,7 +37,8 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
     for t, x, y in tr:
         c = todas.get(int(t), np.zeros((0, 4)))
         if not len(c):
-            return False
+            # Un frame suelto sin cajas (el detector parpadea) no dice nada del tramo.
+            continue
         q = np.array([x, y]) / vuelta
         cx, al = (c[:, 0] + c[:, 2]) / 2, c[:, 3] - c[:, 1]
         d = np.hypot(q[0] - cx, q[1] - c[:, 3]) / al
@@ -45,6 +46,8 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
         if d[j] > 1.0:
             return False
         rel.append([(q[0] - cx[j]) / al[j], (q[1] - c[j, 3]) / al[j]])
+    if len(rel) < p.pegado_cobertura * len(tr):
+        return False
     return bool(np.hypot(*np.std(rel, 0)) < p.pegado_max)
 
 

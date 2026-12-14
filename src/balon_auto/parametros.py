@@ -40,6 +40,9 @@ class Parametros:
     pegado_max: float = (
         0.25  # dispersión (en alturas de caja) por debajo de la cual es un cuerpo
     )
+    pegado_cobertura: float = (
+        0.8  # fracción mínima del tramo con caja para juzgar si va pegado
+    )
     junto_mediana: float = (
         0.4  # peso del aislamiento frente a la mediana junto a un cuerpo
     )
