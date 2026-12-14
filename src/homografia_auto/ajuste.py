@@ -660,7 +660,14 @@ def _con_inverso(Z, c, n, regla, e, optica, tau):
         [
             c[k]
             + coste_inverso_regla(
-                Z[k, :8], regla, float(Z[k, 8]), float(Z[k, 9]), e, optica, tau, salto
+                Z[k, :8],
+                _regla_de(Z[k], regla),
+                float(Z[k, 8]),
+                float(Z[k, 9]),
+                e,
+                optica,
+                tau,
+                salto,
             )
             for k in i
         ]
@@ -686,31 +693,55 @@ def _diversas(Z, c, n, sep=1.0):
     return Z[sal], c[sal]
 
 
+def _regla_de(z, regla):
+    """Reglamento con el área que lleva la cámara z (columnas 10-11), si la estima."""
+    if len(z) >= 12 and regla.rango_area is not None:
+        return replace(regla, area=(float(z[10]), float(z[11])))
+    return regla
+
+
+def _inicial(rng, regla, optica: str, w: int):
+    """Cámaras al azar + medidas del campo; en F7 también las del área, dentro de su rango:
+    el área real de un campo nuevo no es la del campo de referencia.
+    """
+    cols = [
+        _muestra_camaras(rng, N_CAMARAS, optica, *regla.tipico, w),
+        rng.uniform(*regla.largo, N_CAMARAS),
+        rng.uniform(*regla.ancho, N_CAMARAS),
+    ]
+    sigma = [4, 4, 1.5, 0.08, 0.05, 0.025, 0.12, 0.03, 4, 3]
+    lo = [-60, -60, 1.2, -9, -0.3, -0.2, 0, -0.3, regla.largo[0], regla.ancho[0]]
+    hi = [180, 130, 30, 9, 1.2, 0.2, 1e9, 0.3, regla.largo[1], regla.ancho[1]]
+    if regla.rango_area is not None:
+        for r in regla.rango_area:
+            # Centradas en el rango: un área en el borde es rara y diluye la búsqueda.
+            m, d = 0.5 * (r[0] + r[1]), 0.5 * (r[1] - r[0])
+            cols.append(np.clip(m + 0.5 * d * rng.standard_normal(N_CAMARAS), *r))
+            sigma.append(0.08 * (r[1] - r[0]))
+            lo.append(r[0])
+            hi.append(r[1])
+    return np.column_stack(cols), np.array(sigma), np.array(lo), np.array(hi)
+
+
 def _evolucionar(e: Escena, regla, optica: str, rng) -> tuple[np.ndarray, np.ndarray]:
     """Muestreo global y cuatro generaciones alrededor de las mejores, cada vez más cerca y más
     exigentes.
     """
     pl = Plantilla(regla, 5.0)
-    Z = np.c_[
-        _muestra_camaras(rng, N_CAMARAS, optica, *regla.tipico, e.w),
-        rng.uniform(*regla.largo, N_CAMARAS),
-        rng.uniform(*regla.ancho, N_CAMARAS),
-    ]
+    Z, sigma, lo, hi = _inicial(rng, regla, optica, e.w)
+    nc = Z.shape[1]
     tau = 0.03 * e.w
     Z, c = _con_inverso(
         Z, coste_directo(Z, pl, e, optica, tau), 400, regla, e, optica, tau
     )
-    sigma = np.array([4, 4, 1.5, 0.08, 0.05, 0.025, 0.12, 0.03, 4, 3])
-    lo = np.array(
-        [-60, -60, 1.2, -9, -0.3, -0.2, 0, -0.3, regla.largo[0], regla.ancho[0]]
-    )
-    hi = np.array([180, 130, 30, 9, 1.2, 0.2, 1e9, 0.3, regla.largo[1], regla.ancho[1]])
     for g, tau in enumerate((0.025 * e.w, 0.018 * e.w, 0.012 * e.w, 0.008 * e.w)):
         P, _ = _diversas(Z, c, 40 if g < 2 else 24, 0.8 if g < 2 else 0.5)
-        r = rng.standard_normal((len(P), 100, 10)) * sigma * 0.6**g
-        H = P[:, None] + r * np.array([1, 1, 1, 1, 1, 1, 0, 1, 1, 1])
-        H[..., 6] = P[:, None, 6] * np.exp(r[..., 6])
-        Z = np.clip(np.vstack([P, H.reshape(-1, 10)]), lo, hi)
+        r = rng.standard_normal((len(P), 100, nc)) * sigma * 0.6**g
+        r6 = r[..., 6].copy()
+        r[..., 6] = 0
+        H = P[:, None] + r
+        H[..., 6] = P[:, None, 6] * np.exp(r6)
+        Z = np.clip(np.vstack([P, H.reshape(-1, nc)]), lo, hi)
         Z, c = _con_inverso(
             Z, coste_directo(Z, pl, e, optica, tau), 400, regla, e, optica, tau
         )
@@ -723,27 +754,21 @@ def _evolucionar_grupos(
     """Comparte el muestreo global entre grupos de color y evoluciona cada uno."""
     pl = Plantilla(regla, 5.0)
     w = escenas[0].w
-    Z0 = np.c_[
-        _muestra_camaras(rng, N_CAMARAS, optica, *regla.tipico, w),
-        rng.uniform(*regla.largo, N_CAMARAS),
-        rng.uniform(*regla.ancho, N_CAMARAS),
-    ]
+    Z0, sigma, lo, hi = _inicial(rng, regla, optica, w)
+    nc = Z0.shape[1]
     tau = 0.03 * w
     c_list = coste_directo_lote(Z0, pl, escenas, optica, tau)
-    sigma = np.array([4, 4, 1.5, 0.08, 0.05, 0.025, 0.12, 0.03, 4, 3])
-    lo = np.array(
-        [-60, -60, 1.2, -9, -0.3, -0.2, 0, -0.3, regla.largo[0], regla.ancho[0]]
-    )
-    hi = np.array([180, 130, 30, 9, 1.2, 0.2, 1e9, 0.3, regla.largo[1], regla.ancho[1]])
     sal = []
     for ek, ck in zip(escenas, c_list):
         Zk, ck = _con_inverso(Z0, ck, 250, regla, ek, optica, tau)
         for g, tau_g in enumerate((0.025 * w, 0.018 * w, 0.012 * w, 0.008 * w)):
             P, _ = _diversas(Zk, ck, 24 if g < 2 else 14, 0.8 if g < 2 else 0.5)
-            r = rng.standard_normal((len(P), 80, 10)) * sigma * 0.6**g
-            H = P[:, None] + r * np.array([1, 1, 1, 1, 1, 1, 0, 1, 1, 1])
-            H[..., 6] = P[:, None, 6] * np.exp(r[..., 6])
-            Zk = np.clip(np.vstack([P, H.reshape(-1, 10)]), lo, hi)
+            r = rng.standard_normal((len(P), 80, nc)) * sigma * 0.6**g
+            r6 = r[..., 6].copy()
+            r[..., 6] = 0
+            H = P[:, None] + r
+            H[..., 6] = P[:, None, 6] * np.exp(r6)
+            Zk = np.clip(np.vstack([P, H.reshape(-1, nc)]), lo, hi)
             Zk, ck = _con_inverso(
                 Zk,
                 coste_directo(Zk, pl, ek, optica, tau_g),
@@ -822,7 +847,7 @@ def buscar(
                         Solucion(
                             z[:8],
                             optica,
-                            regla,
+                            _regla_de(z, regla),
                             float(z[8]),
                             float(z[9]),
                             float(v),
