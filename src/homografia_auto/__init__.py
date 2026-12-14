@@ -84,11 +84,23 @@ def calibrar(entrada, modalidad: str, png: str | Path | None = None) -> Calibrac
         grupos.append(rayas)
         escenas.append(ajuste.escena(resp, rayas, cesped))
     sols = ajuste.buscar(escenas, modalidad)
+    med = confianza.medir(sols, escenas[sols[0].grupo]) if sols else {}
+    conf = confianza.probabilidad(med) if sols else 0.0
+    if sols and conf < 0.5 and sols[0].q[2] < confianza.H_MINIMA:
+        # El coste de cada grupo de rayas se mide sobre sus propias rayas, y un grupo de otra
+        # modalidad (o de distractores) se explica fácil con una cámara aplastada. Si la mejor por
+        # coste no tiene apoyo y tiene la cámara rasante (búsqueda aplastada), gana la candidata
+        # final con la cámara plausible y más apoyo real en la imagen.
+        base = list(sols)
+        for i in range(1, len(base)):
+            orden = [base[i]] + base[:i] + base[i + 1 :]  # noqa: E203
+            m_i = confianza.medir(orden, escenas[base[i].grupo])
+            c_i = confianza.probabilidad(m_i)
+            if c_i > conf + 0.05 and base[i].q[2] >= confianza.H_MINIMA:
+                med, conf, sols = m_i, c_i, orden
     s = sols[0] if sols else None
     e = escenas[s.grupo] if s is not None else escenas[0]
     rayas_vis = grupos[s.grupo] if s is not None else rayas
-    med = confianza.medir(sols, e) if sols else {}
-    conf = confianza.probabilidad(med) if sols else 0.0
     if png is not None:
         Path(png).parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(
