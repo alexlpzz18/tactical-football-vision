@@ -693,7 +693,7 @@ def separar_giros(tramos: list, p: Parametros) -> list:
                     vx1 = (pt[1] - cur[-1][1]) / dt1
                     vy1 = (pt[2] - cur[-1][2]) / dt1
                     n0, n1 = float(np.hypot(vx0, vy0)), float(np.hypot(vx1, vy1))
-                    if n0 > 1e-6 and n1 > 1e-6:
+                    if n0 >= p.giro_v_min and n1 >= p.giro_v_min:
                         cos_v = (vx0 * vx1 + vy0 * vy1) / (n0 * n1)
                         if cos_v < p.giro_cos_max:
                             sal.append(cur)

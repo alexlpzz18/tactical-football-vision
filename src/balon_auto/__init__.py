@@ -33,15 +33,14 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros, fps: float) -> 
     """¿El tramo se mueve CON una persona? Un pie, un brazo o una cabeza guardan una posición
     casi fija respecto a la caja de su dueño; el balón, aunque vaya pegado al pie, no.
     """
-    rel, d_max, en_alguna_caja = [], 0.0, False
+    rel, d_max, en_caja = [], 0.0, 0
     for t, x, y in tr:
         c = todas.get(int(t), np.zeros((0, 4)))
         if not len(c):
             # Un frame suelto sin cajas (el detector parpadea) no dice nada del tramo.
             continue
         q = np.array([x, y]) / vuelta
-        if campo.en_persona(q.reshape(1, 2), c)[0]:
-            en_alguna_caja = True
+        en_caja += int(campo.en_persona(q.reshape(1, 2), c)[0])
         cx, al = (c[:, 0] + c[:, 2]) / 2, c[:, 3] - c[:, 1]
         d = np.hypot(q[0] - cx, q[1] - c[:, 3]) / al
         j = d.argmin()
@@ -53,7 +52,7 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros, fps: float) -> 
         return False
     if len(rel) < 2:
         return d_max <= 1.0
-    if not en_alguna_caja:
+    if en_caja < p.pegado_en_caja_min * len(rel):
         lim = p.pegado_exterior_max
     else:
         lim = p.pegado_max if d_max <= 1.0 else p.pegado_sombra_max

@@ -57,6 +57,9 @@ class Parametros:
     pegado_exterior_max: float = (
         0.065  # dispersión máxima de sombra rígida fuera de toda caja
     )
+    pegado_en_caja_min: float = (
+        0.5  # fracción mínima dentro de caja para aplicar la tolerancia interior
+    )
     # Un pie oscila casi solo en horizontal respecto a la caja (la zancada); el balón conducido
     # se mueve en las dos direcciones y más deprisa que la pierna. Si cumple las dos, no es pie.
     pegado_libre_sd_y: float = 0.06  # dispersión vertical mínima (alturas de caja)
@@ -65,6 +68,9 @@ class Parametros:
     )
     giro_cos_max: float = (
         -0.75  # coseno por debajo del cual un giro brusco parte la pista antes de _pegado
+    )
+    giro_v_min: float = (
+        0.55  # velocidad mínima (px ref/frame) en ambos pasos para partir un giro
     )
     junto_mediana: float = (
         0.4  # peso del aislamiento frente a la mediana junto a un cuerpo
