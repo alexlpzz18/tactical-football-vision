@@ -46,11 +46,38 @@ def _fila_mancha(
     )
 
 
+def _nucleo_en(
+    x: int,
+    y: int,
+    dif: np.ndarray,
+    r: int,
+    xx: np.ndarray,
+    yy: np.ndarray,
+    anillo: np.ndarray,
+    e: float,
+    lado_nuc: float,
+    p: Parametros,
+    v: np.ndarray | None = None,
+) -> tuple[float, ...] | None:
+    """Extrae un núcleo compacto 4-conexo por encima de `nucleo_frac` del pico."""
+    if v is None:
+        v = dif[y - r : y + r + 1, x - r : x + r + 1]  # noqa: E203
+    nuc = (v > v[r, r] * p.nucleo_frac).astype(np.uint8)
+    _, et2, st2, _ = cv2.connectedComponentsWithStats(nuc, connectivity=4)
+    k2 = et2[r, r]
+    cw, ch = st2[k2, cv2.CC_STAT_WIDTH], st2[k2, cv2.CC_STAT_HEIGHT]
+    if max(cw, ch) <= lado_nuc:
+        ca = st2[k2, cv2.CC_STAT_AREA]
+        return _fila_mancha(x, y, v, et2 == k2, cw, ch, ca, xx, yy, anillo, e)
+    return None
+
+
 def candidatos(
     dif: np.ndarray,
     zona: np.ndarray | None,
     p: Parametros,
     con_nucleos: bool = False,
+    cajas: np.ndarray | None = None,
 ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
     """N×7: x, y, pico, aislamiento (pico/p90 anillo), aislamiento frente a la mediana del anillo,
     tamaño equivalente y relación de aspecto de la mancha (en px de referencia).
@@ -79,15 +106,34 @@ def candidatos(
             ba = st[k, cv2.CC_STAT_AREA]
             sal.append(_fila_mancha(x, y, v, et == k, bw, bh, ba, xx, yy, anillo, e))
         elif con_nucleos:
-            nuc = (v > v[r, r] * p.nucleo_frac).astype(np.uint8)
-            _, et2, st2, _ = cv2.connectedComponentsWithStats(nuc, connectivity=8)
-            k2 = et2[r, r]
-            cw, ch = st2[k2, cv2.CC_STAT_WIDTH], st2[k2, cv2.CC_STAT_HEIGHT]
-            if max(cw, ch) <= lado_nuc:
-                ca = st2[k2, cv2.CC_STAT_AREA]
-                nucleos.append(
-                    _fila_mancha(x, y, v, et2 == k2, cw, ch, ca, xx, yy, anillo, e)
-                )
+            fila = _nucleo_en(x, y, dif, r, xx, yy, anillo, e, lado_nuc, p, v)
+            if fila is not None:
+                nucleos.append(fila)
+    if con_nucleos and cajas is not None and len(cajas):
+        vistos: set[tuple[int, int]] = set()
+        k3 = np.ones((3, 3))
+        for x1, y1, x2, y2 in np.asarray(cajas, float)[:, :4]:
+            an, al = x2 - x1, y2 - y1
+            rx0 = max(r, int(np.floor(x1 - 0.5 * an)))
+            rx1 = min(w - r, int(np.ceil(x2 + 0.5 * an)))
+            ry0 = max(r, int(np.floor(y1 - 0.15 * al)))
+            ry1 = min(h - r, int(np.ceil(y2 + 0.3 * al)))
+            if rx0 >= rx1 or ry0 >= ry1:
+                continue
+            sub = dif[ry0 - 1 : ry1 + 1, rx0 - 1 : rx1 + 1]  # noqa: E203
+            d3 = cv2.dilate(sub, k3)[1:-1, 1:-1]
+            roi = dif[ry0:ry1, rx0:rx1]
+            m3 = (roi >= d3) & (roi >= p.umbral) & ~pico[ry0:ry1, rx0:rx1]
+            if zona is not None:
+                m3 &= zona[ry0:ry1, rx0:rx1] > 0
+            for dy, dx in zip(*np.nonzero(m3)):
+                pt = (ry0 + int(dy), rx0 + int(dx))
+                if pt in vistos:
+                    continue
+                vistos.add(pt)
+                fila = _nucleo_en(pt[1], pt[0], dif, r, xx, yy, anillo, e, lado_nuc, p)
+                if fila is not None:
+                    nucleos.append(fila)
     norm = np.array(sal, float).reshape(-1, 7)
     if con_nucleos:
         return norm, np.array(nucleos, float).reshape(-1, 7)

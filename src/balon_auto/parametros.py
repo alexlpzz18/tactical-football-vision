@@ -61,6 +61,15 @@ class Parametros:
     ext_junto_cos: float = (
         0.70  # coseno mínimo al extender sobre un núcleo junto a jugador
     )
+    ext_sobre_radio: float = (
+        1.5  # radio del cono (px ref) para pistas largas sobre cabeza o torso
+    )
+    ext_sobre_aislamiento: float = (
+        8.0  # aislamiento p50 mínimo para núcleos sobre cabeza o torso
+    )
+    ext_sobre_cos: float = (
+        0.85  # coseno mínimo al extender sobre núcleo en cabeza o torso
+    )
     # segunda pasada: pistas más baratas con criba de confianza
     p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada
     p2_aislamiento: float = 2.0  # contraste neutro en segunda pasada
@@ -116,4 +125,7 @@ class Parametros:
     )
     rep_salto_max: int = (
         4  # frames máximos sin candidato mientras se sostiene el reposo
+    )
+    rep_nucleo_radio: float = (
+        2.5  # distancia máxima a núcleo compacto en reposo continuo (px ref)
     )

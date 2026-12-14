@@ -77,10 +77,10 @@ def rastrear(
         if a is not None:
             escala = ANCHO_REF / c.shape[1]
             esc_v = escala * fps / FPS_REF  # a velocidades de referencia
-            k, kj = movimiento.candidatos(
-                movimiento.diferencia(a, b, c), zona, p, con_nucleos=True
-            )
             cajas = todas[t - 1] = _cajas(personas or {}, t - 1)
+            k, kj = movimiento.candidatos(
+                movimiento.diferencia(a, b, c), zona, p, con_nucleos=True, cajas=cajas
+            )
             sobre = campo.sobre_persona(k[:, :2], cajas)
             mal = p.persona * sobre
             # Junto a un cuerpo, el anillo se llena de piernas que se mueven: el percentil 90
@@ -168,7 +168,7 @@ def rastrear(
         P_junto,
         sobre_j,
     )
-    tramos = trayectoria.empalmar(tramos, P, p, tam_balon, encima)
+    tramos = trayectoria.empalmar(tramos, P, p, tam_balon, encima, P_junto)
     tramos = trayectoria.extender_bordes(
         tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
     )

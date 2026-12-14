@@ -192,6 +192,7 @@ def _buscar_nucleo_ext(
     vy: float,
     paso: int,
     umbral: float,
+    larga: bool,
     f_v: float,
     f_a: float,
     f_s: float,
@@ -199,7 +200,7 @@ def _buscar_nucleo_ext(
     sobre_j: dict | None,
     p: Parametros,
 ) -> tuple[float, float, float, float] | None:
-    """Busca un núcleo compacto junto a un jugador consistente en dirección (fuera de torso)."""
+    """Busca un núcleo compacto junto a un jugador consistente en dirección."""
     if P_junto is None:
         return None
     cj = P_junto.get(t_sig)
@@ -209,8 +210,14 @@ def _buscar_nucleo_ext(
     d = np.hypot(cj[:, 0] - px, cj[:, 1] - py)
     vn = float(np.hypot(vx, vy))
     ok = (cj[:, 4] >= umbral) & (d <= p.ext_radio * f_a)
-    if sobre_j is not None and t_sig in sobre_j:
-        ok &= ~sobre_j[t_sig]
+    sb = sobre_j.get(t_sig) if sobre_j is not None else None
+    if sb is not None:
+        ok_sb = (
+            larga
+            & (d <= p.ext_sobre_radio * f_a)
+            & (cj[:, 4] >= p.ext_sobre_aislamiento)
+        )
+        ok &= (~sb) | ok_sb
     if not ok.any():
         return None
     for idx in np.flatnonzero(ok)[np.argsort(d[ok])]:
@@ -219,7 +226,11 @@ def _buscar_nucleo_ext(
         sp = float(np.hypot(vsx, vsy))
         if not (p.v_neta * f_v <= sp <= p.vmax * f_s):
             continue
-        if (vsx * vx + vsy * vy) / (sp * vn + 1e-9) < p.ext_junto_cos:
+        cos_v = (vsx * vx + vsy * vy) / (sp * vn + 1e-9)
+        if sb is not None and bool(sb[idx]):
+            if cos_v < p.ext_sobre_cos or not (0.5 * vn <= sp <= 1.5 * vn):
+                continue
+        elif cos_v < p.ext_junto_cos:
             continue
         return qx, qy, vsx, vsy
     return None
@@ -245,9 +256,8 @@ def _extender_extremo(
     if np.hypot(vx, vy) < p.v_neta * f_v:
         return []
     # Una pista larga ya es de fiar: su cono admite candidatos menos aislados.
-    umbral = (
-        p.ext_aislamiento_largo if len(tr) >= p.ext_largo_min else p.ext_aislamiento
-    )
+    larga = len(tr) >= p.ext_largo_min
+    umbral = p.ext_aislamiento_largo if larga else p.ext_aislamiento
     extra = []
     while True:
         hallado = False
@@ -277,6 +287,7 @@ def _extender_extremo(
                     vy,
                     paso,
                     umbral,
+                    larga,
                     f_v,
                     f_a,
                     f_s,
@@ -473,7 +484,13 @@ def _extender_en_hueco(
 
 
 def _reposo_en_hueco(
-    tr_src: list, tr_dst: list, P: dict, p: Parametros, paso: int, tam_balon: float
+    tr_src: list,
+    tr_dst: list,
+    P: dict,
+    p: Parametros,
+    paso: int,
+    tam_balon: float,
+    P_junto: dict | None = None,
 ) -> list[tuple]:
     """Sostiene un extremo PARADO dentro del hueco mientras haya un candidato pegado a él.
 
@@ -488,6 +505,7 @@ def _reposo_en_hueco(
     _, f_a, _ = _esc_punto(P, t_cur, x_rep, y_rep)
     if vel is None or len(tr_src) < 5 or np.hypot(*vel) > p.rep_v_max * f_a:
         return []
+    x_cur, y_cur = x_rep, y_rep
     extra = []
     while True:
         hallado = False
@@ -496,15 +514,32 @@ def _reposo_en_hueco(
             if abs(t_dst - t_sig) <= 1:
                 break
             c = P.get(t_sig)
-            if c is None or not len(c):
-                continue
-            c = c[c[:, 5] <= p.emp_tam_rel * tam_balon]
-            d = np.hypot(c[:, 0] - x_rep, c[:, 1] - y_rep)
-            if len(d) and d.min() <= p.rep_radio * f_a:
-                j = int(d.argmin())
-                extra.append((t_sig, float(c[j, 0]), float(c[j, 1])))
-                t_cur, hallado = t_sig, True
-                break
+            if c is not None and len(c):
+                c = c[c[:, 5] <= p.emp_tam_rel * tam_balon]
+                d = np.hypot(c[:, 0] - x_rep, c[:, 1] - y_rep)
+                if len(d) and d.min() <= p.rep_radio * f_a:
+                    j = int(d.argmin())
+                    x_cur, y_cur = float(c[j, 0]), float(c[j, 1])
+                    extra.append((t_sig, x_cur, y_cur))
+                    t_cur, hallado = t_sig, True
+                    break
+            if dt == 1 and P_junto is not None:
+                cj = P_junto.get(t_sig)
+                if cj is not None and len(cj):
+                    cj = cj[cj[:, 5] <= p.emp_tam_rel * tam_balon]
+                    if len(cj):
+                        d_cur = np.hypot(cj[:, 0] - x_cur, cj[:, 1] - y_cur)
+                        d_rep = np.hypot(cj[:, 0] - x_rep, cj[:, 1] - y_rep)
+                        ok = (d_cur <= min(p.rep_radio, p.rep_nucleo_radio) * f_a) & (
+                            d_rep <= p.rep_radio * f_a
+                        )
+                        if ok.any():
+                            idxs = np.flatnonzero(ok)
+                            j = int(idxs[np.argmin(d_cur[idxs])])
+                            x_cur, y_cur = float(cj[j, 0]), float(cj[j, 1])
+                            extra.append((t_sig, x_cur, y_cur))
+                            t_cur, hallado = t_sig, True
+                            break
         if not hallado:
             break
     return extra if paso > 0 else extra[::-1]
@@ -516,6 +551,7 @@ def empalmar(
     p: Parametros,
     tam_balon: float | None = None,
     sobre: dict | None = None,
+    P_junto: dict | None = None,
 ) -> list:
     """Une dos tramos seguidos si el hueco entre ellos tiene evidencia a lo largo de la recta.
 
@@ -558,7 +594,7 @@ def empalmar(
         if bwd:
             tr_b = bwd + tr_b
         if g > 1:
-            sal[-1] = sal[-1] + _reposo_en_hueco(sal[-1], tr_b, P, p, 1, tam)
+            sal[-1] = sal[-1] + _reposo_en_hueco(sal[-1], tr_b, P, p, 1, tam, P_junto)
         if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1:
             sal[-1] = sal[-1] + tr_b
         else:
