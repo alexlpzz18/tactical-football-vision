@@ -391,6 +391,44 @@ def _extender_en_hueco(
     return extra if paso > 0 else extra[::-1]
 
 
+def _reposo_en_hueco(
+    tr_src: list, tr_dst: list, P: dict, p: Parametros, paso: int, tam_balon: float
+) -> list[tuple]:
+    """Sostiene un extremo PARADO dentro del hueco mientras haya un candidato pegado a él.
+
+    Un balón quieto apenas deja señal en la diferencia de frames: sus candidatos son débiles
+    (poco aislados), pero caen siempre en el mismo sitio. Solo se aceptan esos, a ≤ `rep_radio`
+    del reposo, con saltos de ≤ `rep_salto_max` frames; sin candidato, no se inventa nada.
+    """
+    vel = _vel_extremo(tr_src, paso)
+    t_cur, x_rep, y_rep = tr_src[-1] if paso > 0 else tr_src[0]
+    t_dst = int(tr_dst[0][0] if paso > 0 else tr_dst[-1][0])
+    t_cur = int(t_cur)
+    _, f_a, _ = _esc_punto(P, t_cur, x_rep, y_rep)
+    if vel is None or len(tr_src) < 5 or np.hypot(*vel) > p.rep_v_max * f_a:
+        return []
+    extra = []
+    while True:
+        hallado = False
+        for dt in range(1, p.rep_salto_max + 1):
+            t_sig = t_cur + paso * dt
+            if abs(t_dst - t_sig) <= 1:
+                break
+            c = P.get(t_sig)
+            if c is None or not len(c):
+                continue
+            c = c[c[:, 5] <= p.emp_tam_rel * tam_balon]
+            d = np.hypot(c[:, 0] - x_rep, c[:, 1] - y_rep)
+            if len(d) and d.min() <= p.rep_radio * f_a:
+                j = int(d.argmin())
+                extra.append((t_sig, float(c[j, 0]), float(c[j, 1])))
+                t_cur, hallado = t_sig, True
+                break
+        if not hallado:
+            break
+    return extra if paso > 0 else extra[::-1]
+
+
 def empalmar(
     tramos: list, P: dict, p: Parametros, tam_balon: float | None = None
 ) -> list:
@@ -434,6 +472,8 @@ def empalmar(
         bwd = _extender_en_hueco(tr_b, sal[-1], P, p, -1, tam)
         if bwd:
             tr_b = bwd + tr_b
+        if g > 1:
+            sal[-1] = sal[-1] + _reposo_en_hueco(sal[-1], tr_b, P, p, 1, tam)
         if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1:
             sal[-1] = sal[-1] + tr_b
         else:

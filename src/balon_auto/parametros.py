@@ -96,3 +96,13 @@ class Parametros:
     )
     sost_min_puntos: int = 15  # solo pistas largas, las que ya merecen confianza
     emp_tam_rel: float = 1.5  # tamaño máximo de mancha relativo al balón en saltos
+    # empalme en reposo: el balón parado apenas deja rastro en la diferencia de frames
+    rep_v_max: float = (
+        1.0  # velocidad máxima del extremo para considerarlo parado (px ref/f)
+    )
+    rep_radio: float = (
+        4.0  # distancia máxima del candidato a la posición de reposo (px ref)
+    )
+    rep_salto_max: int = (
+        4  # frames máximos sin candidato mientras se sostiene el reposo
+    )
