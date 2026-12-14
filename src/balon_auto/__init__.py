@@ -68,6 +68,7 @@ def rastrear(
     zona = campo.zona_de_juego(calibracion, p) if calibracion is not None else None
     mapa_esc = campo.mapa_escala(calibracion, p)
     P, castigo, todas, encima, en_caja, fuera = {}, {}, {}, {}, {}, {}
+    P_junto, sobre_j = {}, {}
     escala, a, b, n_frames, dif_ini, dif_fin = 1.0, None, None, 0, None, None
     for t, c in enumerate(frames):
         n_frames = t + 1
@@ -75,7 +76,10 @@ def rastrear(
             dif_ini = movimiento.diferencia_par(b, c)
         if a is not None:
             escala = ANCHO_REF / c.shape[1]
-            k = movimiento.candidatos(movimiento.diferencia(a, b, c), zona, p)
+            esc_v = escala * fps / FPS_REF  # a velocidades de referencia
+            k, kj = movimiento.candidatos(
+                movimiento.diferencia(a, b, c), zona, p, con_nucleos=True
+            )
             cajas = todas[t - 1] = _cajas(personas or {}, t - 1)
             sobre = campo.sobre_persona(k[:, :2], cajas)
             mal = p.persona * sobre
@@ -95,8 +99,22 @@ def rastrear(
             fuera[t - 1] = fuera_t
             esc_k = campo.factores_escala(mapa_esc, k[:, :2], fuera_t, p)
             k = np.column_stack([k, esc_k]) if len(k) else np.zeros((0, 10))
-            k[:, :2] *= escala * fps / FPS_REF  # a velocidades de referencia
+            k[:, :2] *= esc_v
             P[t - 1], castigo[t - 1], encima[t - 1] = k, mal, sobre
+            kj = kj[campo.junto_a_persona(kj[:, :2], cajas)] if len(kj) else kj
+            if len(kj):
+                sobre_jt = campo.sobre_persona(kj[:, :2], cajas)
+                fuera_j = (
+                    campo.fuera_del_campo(calibracion, kj[:, :2])
+                    if calibracion is not None
+                    else np.zeros(len(kj), bool)
+                )
+                esc_j = campo.factores_escala(mapa_esc, kj[:, :2], fuera_j, p)
+                kj = np.column_stack([kj, esc_j])
+                kj[:, :2] *= esc_v
+            else:
+                sobre_jt = np.zeros(0, bool)
+            P_junto[t - 1], sobre_j[t - 1] = kj, sobre_jt
         a, b = b, c
     if a is not None and b is not None:
         dif_fin = movimiento.diferencia_par(a, b)
@@ -143,8 +161,14 @@ def rastrear(
         for tr in trayectoria.seguir(P2, cast2, p2)
         if trayectoria.confiable(tr, P2, caja2, fuera2, tam_balon, p)
     ]
-    tramos = trayectoria.extender(sorted(tramos + extra, key=lambda tr: tr[0][0]), P, p)
-    tramos = trayectoria.empalmar(tramos, P, p, tam_balon)
+    tramos = trayectoria.extender(
+        sorted(tramos + extra, key=lambda tr: tr[0][0]),
+        P,
+        p,
+        P_junto,
+        sobre_j,
+    )
+    tramos = trayectoria.empalmar(tramos, P, p, tam_balon, encima)
     tramos = trayectoria.extender_bordes(
         tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
     )

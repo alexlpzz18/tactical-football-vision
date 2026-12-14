@@ -184,8 +184,55 @@ def _vel_extremo(tr: list, paso: int) -> tuple[float, float] | None:
     return (ventana[-1][1] - ventana[0][1]) / dt, (ventana[-1][2] - ventana[0][2]) / dt
 
 
+def _buscar_nucleo_ext(
+    t_sig: int,
+    x_cur: float,
+    y_cur: float,
+    vx: float,
+    vy: float,
+    paso: int,
+    umbral: float,
+    f_v: float,
+    f_a: float,
+    f_s: float,
+    P_junto: dict | None,
+    sobre_j: dict | None,
+    p: Parametros,
+) -> tuple[float, float, float, float] | None:
+    """Busca un núcleo compacto junto a un jugador consistente en dirección (fuera de torso)."""
+    if P_junto is None:
+        return None
+    cj = P_junto.get(t_sig)
+    if cj is None or not len(cj):
+        return None
+    px, py = x_cur + paso * vx, y_cur + paso * vy
+    d = np.hypot(cj[:, 0] - px, cj[:, 1] - py)
+    vn = float(np.hypot(vx, vy))
+    ok = (cj[:, 4] >= umbral) & (d <= p.ext_radio * f_a)
+    if sobre_j is not None and t_sig in sobre_j:
+        ok &= ~sobre_j[t_sig]
+    if not ok.any():
+        return None
+    for idx in np.flatnonzero(ok)[np.argsort(d[ok])]:
+        qx, qy = float(cj[idx, 0]), float(cj[idx, 1])
+        vsx, vsy = paso * (qx - x_cur), paso * (qy - y_cur)
+        sp = float(np.hypot(vsx, vsy))
+        if not (p.v_neta * f_v <= sp <= p.vmax * f_s):
+            continue
+        if (vsx * vx + vsy * vy) / (sp * vn + 1e-9) < p.ext_junto_cos:
+            continue
+        return qx, qy, vsx, vsy
+    return None
+
+
 def _extender_extremo(
-    tr: list, P: dict, p: Parametros, paso: int, ocupados: set[int]
+    tr: list,
+    P: dict,
+    p: Parametros,
+    paso: int,
+    ocupados: set[int],
+    P_junto: dict | None = None,
+    sobre_j: dict | None = None,
 ) -> list[tuple]:
     """Extiende un extremo (`paso=-1` atrás o `+1` adelante) dentro del cono predictivo."""
     vel = _vel_extremo(tr, paso)
@@ -209,20 +256,37 @@ def _extender_extremo(
             if t_sig in ocupados:
                 break
             c = P.get(t_sig)
-            if c is None or not len(c):
+            elegido = None
+            if c is not None and len(c):
+                cand = c[c[:, 4] >= umbral]
+                if len(cand):
+                    px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
+                    d = np.hypot(cand[:, 0] - px, cand[:, 1] - py)
+                    j = int(d.argmin())
+                    if d[j] <= p.ext_radio * f_a * (1.0 + 0.5 * (g - 1)):
+                        qx, qy = float(cand[j, 0]), float(cand[j, 1])
+                        vsx, vsy = paso * (qx - x_cur) / g, paso * (qy - y_cur) / g
+                        if p.v_neta * f_v <= np.hypot(vsx, vsy) <= p.vmax * f_s:
+                            elegido = (qx, qy, vsx, vsy)
+            if elegido is None and g == 1:
+                elegido = _buscar_nucleo_ext(
+                    t_sig,
+                    x_cur,
+                    y_cur,
+                    vx,
+                    vy,
+                    paso,
+                    umbral,
+                    f_v,
+                    f_a,
+                    f_s,
+                    P_junto,
+                    sobre_j,
+                    p,
+                )
+            if elegido is None:
                 continue
-            cand = c[c[:, 4] >= umbral]
-            if not len(cand):
-                continue
-            px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
-            d = np.hypot(cand[:, 0] - px, cand[:, 1] - py)
-            j = int(d.argmin())
-            if d[j] > p.ext_radio * f_a * (1.0 + 0.5 * (g - 1)):
-                continue
-            qx, qy = float(cand[j, 0]), float(cand[j, 1])
-            vsx, vsy = paso * (qx - x_cur) / g, paso * (qy - y_cur) / g
-            if not (p.v_neta * f_v <= np.hypot(vsx, vsy) <= p.vmax * f_s):
-                continue
+            qx, qy, vsx, vsy = elegido
             extra.append((t_sig, qx, qy))
             t0, t1 = min(t_cur, t_sig), max(t_cur, t_sig)
             ocupados.update(range(t0, t1 + 1))
@@ -237,15 +301,21 @@ def _extender_extremo(
     return extra
 
 
-def extender(tramos: list, P: dict, p: Parametros) -> list:
+def extender(
+    tramos: list,
+    P: dict,
+    p: Parametros,
+    P_junto: dict | None = None,
+    sobre_j: dict | None = None,
+) -> list:
     """Segunda pasada: rescata candidatos poco contrastados en el cono de tramos confirmados."""
     ocupados: set[int] = set()
     for tr in tramos:
         ocupados.update(range(int(tr[0][0]), int(tr[-1][0]) + 1))
     sal = []
     for tr in tramos:
-        atras = _extender_extremo(tr, P, p, -1, ocupados)
-        adelante = _extender_extremo(tr, P, p, 1, ocupados)
+        atras = _extender_extremo(tr, P, p, -1, ocupados, P_junto, sobre_j)
+        adelante = _extender_extremo(tr, P, p, 1, ocupados, P_junto, sobre_j)
         sal.append(atras[::-1] + tr + adelante)
     return sal
 
@@ -261,18 +331,26 @@ def sostener(tramos: list, n_frames: int, p: Parametros) -> list:
     for tr in tramos:
         tr = list(tr)
         if len(tr) >= p.sost_min_puntos:
-            for _ in range(p.sost_frames):
-                t = int(tr[0][0]) - 1
-                if t < 0 or t in ocupados:
-                    break
-                tr.insert(0, (t, tr[0][1], tr[0][2]))
-                ocupados.add(t)
-            for _ in range(p.sost_frames):
-                t = int(tr[-1][0]) + 1
-                if t >= n_frames or t in ocupados:
-                    break
-                tr.append((t, tr[-1][1], tr[-1][2]))
-                ocupados.add(t)
+            v0 = np.hypot(tr[1][1] - tr[0][1], tr[1][2] - tr[0][2]) / max(
+                tr[1][0] - tr[0][0], 1
+            )
+            if v0 <= p.sost_v_max:
+                for _ in range(p.sost_frames):
+                    t = int(tr[0][0]) - 1
+                    if t < 0 or t in ocupados:
+                        break
+                    tr.insert(0, (t, tr[0][1], tr[0][2]))
+                    ocupados.add(t)
+            v1 = np.hypot(tr[-1][1] - tr[-2][1], tr[-1][2] - tr[-2][2]) / max(
+                tr[-1][0] - tr[-2][0], 1
+            )
+            if v1 <= p.sost_v_max:
+                for _ in range(p.sost_frames):
+                    t = int(tr[-1][0]) + 1
+                    if t >= n_frames or t in ocupados:
+                        break
+                    tr.append((t, tr[-1][1], tr[-1][2]))
+                    ocupados.add(t)
         sal.append(tr)
     return sal
 
@@ -294,6 +372,7 @@ def _extender_en_hueco(
     p: Parametros,
     paso: int,
     tam_balon: float,
+    sobre: dict | None = None,
 ) -> list[tuple]:
     """Extiende un extremo de `tr_src` hacia `tr_dst` dentro del hueco que los separa."""
     t_cur, x_cur, y_cur = tr_src[-1] if paso > 0 else tr_src[0]
@@ -329,6 +408,8 @@ def _extender_en_hueco(
                 continue
             p50_min = p.emp_p50_min if dt == 1 else p.emp_salto_p50
             mask = c[:, 4] >= p50_min
+            if dt == 1 and sobre is not None and t_sig in sobre:
+                mask &= (~sobre[t_sig]) | (c[:, 4] >= p.emp_sobre_p50)
             if dt > 1:
                 mask &= c[:, 5] <= p.emp_tam_rel * tam_balon
             cand = c[mask]
@@ -430,7 +511,11 @@ def _reposo_en_hueco(
 
 
 def empalmar(
-    tramos: list, P: dict, p: Parametros, tam_balon: float | None = None
+    tramos: list,
+    P: dict,
+    p: Parametros,
+    tam_balon: float | None = None,
+    sobre: dict | None = None,
 ) -> list:
     """Une dos tramos seguidos si el hueco entre ellos tiene evidencia a lo largo de la recta.
 
@@ -466,10 +551,10 @@ def empalmar(
         if g > 1 and len(puntos) >= p.emp_evidencia * (g - 1):
             sal[-1] = sal[-1] + puntos + tr_b
             continue
-        fwd = _extender_en_hueco(sal[-1], tr_b, P, p, 1, tam)
+        fwd = _extender_en_hueco(sal[-1], tr_b, P, p, 1, tam, sobre)
         if fwd:
             sal[-1] = sal[-1] + fwd
-        bwd = _extender_en_hueco(tr_b, sal[-1], P, p, -1, tam)
+        bwd = _extender_en_hueco(tr_b, sal[-1], P, p, -1, tam, sobre)
         if bwd:
             tr_b = bwd + tr_b
         if g > 1:

@@ -43,6 +43,10 @@ class Parametros:
     junto_mediana: float = (
         0.4  # peso del aislamiento frente a la mediana junto a un cuerpo
     )
+    nucleo_frac: float = (
+        0.80  # fracción del pico para separar un balón pegado a un jugador
+    )
+    nucleo_lado_max: float = 6.0  # lado máximo (px ref) de ese núcleo compacto
     fuera: float = 0.5  # penalización si su vertical cae fuera del campo
     # criba de trayectorias
     v_neta: float = 0.5  # alejamiento mínimo del origen por frame
@@ -54,6 +58,9 @@ class Parametros:
     ext_aislamiento_largo: float = 6.0  # el mismo umbral para pistas largas
     ext_largo_min: int = 15  # puntos desde los que una pista cuenta como larga
     ext_hueco_max: int = 1  # salto máximo en frames al extender un extremo
+    ext_junto_cos: float = (
+        0.70  # coseno mínimo al extender sobre un núcleo junto a jugador
+    )
     # segunda pasada: pistas más baratas con criba de confianza
     p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada
     p2_aislamiento: float = 2.0  # contraste neutro en segunda pasada
@@ -75,6 +82,9 @@ class Parametros:
     emp_radio: float = 4.0  # radio alrededor de la recta junto a los extremos (px ref)
     emp_crece: float = 0.5  # cuánto crece el radio por frame de distancia al extremo
     emp_p50_min: float = 3.0  # aislamiento mínimo frente a la mediana del anillo
+    emp_sobre_p50: float = (
+        6.0  # aislamiento mínimo en hueco si cae sobre cabeza o torso
+    )
     emp_evidencia: float = 0.5  # fracción mínima de frames del hueco con candidato
     emp_parcial_hueco_max: int = (
         60  # hueco máximo para extender extremos hacia el otro tramo
@@ -95,6 +105,7 @@ class Parametros:
         1  # frames que se mantiene la última posición al final de una pista
     )
     sost_min_puntos: int = 15  # solo pistas largas, las que ya merecen confianza
+    sost_v_max: float = 4.5  # velocidad máxima en el extremo (px ref/f) para sostenerlo
     emp_tam_rel: float = 1.5  # tamaño máximo de mancha relativo al balón en saltos
     # empalme en reposo: el balón parado apenas deja rastro en la diferencia de frames
     rep_v_max: float = (
