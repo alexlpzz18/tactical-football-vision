@@ -148,6 +148,7 @@ def rastrear(
     tramos = trayectoria.extender_bordes(
         tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
     )
+    tramos = trayectoria.sostener(tramos, n_frames, p)
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

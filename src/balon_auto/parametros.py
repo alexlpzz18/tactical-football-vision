@@ -90,4 +90,9 @@ class Parametros:
     emp_salto_dv: float = (
         1.5  # discrepancia máxima de velocidad en un salto (px ref/frame)
     )
+    # sostener: la diferencia de frames pierde el balón el frame en que se para o se tapa
+    sost_frames: int = (
+        1  # frames que se mantiene la última posición al final de una pista
+    )
+    sost_min_puntos: int = 15  # solo pistas largas, las que ya merecen confianza
     emp_tam_rel: float = 1.5  # tamaño máximo de mancha relativo al balón en saltos

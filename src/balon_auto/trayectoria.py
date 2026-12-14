@@ -250,6 +250,33 @@ def extender(tramos: list, P: dict, p: Parametros) -> list:
     return sal
 
 
+def sostener(tramos: list, n_frames: int, p: Parametros) -> list:
+    """Alarga cada pista larga `sost_frames` por cada lado con su posición extrema.
+
+    La diferencia con los frames vecinos no ve el balón el frame en que se para, se tapa o
+    reaparece; una pista larga ya es de fiar y el balón no se va lejos en un frame.
+    """
+    ocupados = {int(t) for tr in tramos for t, _, _ in tr}
+    sal = []
+    for tr in tramos:
+        tr = list(tr)
+        if len(tr) >= p.sost_min_puntos:
+            for _ in range(p.sost_frames):
+                t = int(tr[0][0]) - 1
+                if t < 0 or t in ocupados:
+                    break
+                tr.insert(0, (t, tr[0][1], tr[0][2]))
+                ocupados.add(t)
+            for _ in range(p.sost_frames):
+                t = int(tr[-1][0]) + 1
+                if t >= n_frames or t in ocupados:
+                    break
+                tr.append((t, tr[-1][1], tr[-1][2]))
+                ocupados.add(t)
+        sal.append(tr)
+    return sal
+
+
 def rellenar(tramos: list) -> dict[int, tuple[float, float]]:
     """Frame → (x, y), con los huecos internos en línea recta."""
     sal = {}
