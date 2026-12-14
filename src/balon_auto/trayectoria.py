@@ -120,7 +120,7 @@ def confiable(
     p: Parametros,
 ) -> bool:
     """Criba de confianza para pistas abiertas en segunda pasada con menor umbral."""
-    if len(tr) < p.p2_min_puntos:
+    if len(tr) < p.p2_corto_min_puntos:
         return False
     pts = np.asarray(tr, float)
     ts, xy = pts[:, 0].astype(int), pts[:, 1:3]
@@ -139,17 +139,6 @@ def confiable(
     pasos = np.hypot(dxy[:, 0], dxy[:, 1])
     if lejos / max(float(pasos.sum()), 1e-6) < p.p2_rectitud_min:
         return False
-    v = dxy / dts[:, None]
-    if len(v) > 1:
-        dv = np.hypot(*np.diff(v, axis=0).T)
-        if float(np.median(dv)) > p.p2_acel_max:
-            return False
-        vn = np.hypot(v[:, 0], v[:, 1])
-        cos_t = (v[:-1, 0] * v[1:, 0] + v[:-1, 1] * v[1:, 1]) / (
-            vn[:-1] * vn[1:] + 1e-9
-        )
-        if float(np.median(np.clip(cos_t, -1.0, 1.0))) < p.p2_cos_min:
-            return False
     isos, p50s, tams, ars = [], [], [], []
     n_caja = n_fuera = 0
     for ti, x, y in zip(ts, xy[:, 0], xy[:, 1]):
@@ -163,8 +152,39 @@ def confiable(
         n_fuera += int(fuera[int(ti)][j])
     if n_caja / len(tr) >= p.encima_min or n_fuera / len(tr) >= 0.5:
         return False
-    if float(np.median(isos)) < p.p2_iso_min or float(np.median(p50s)) < p.p2_p50_min:
+    iso_med, p50_med = float(np.median(isos)), float(np.median(p50s))
+    if iso_med < p.p2_iso_min or p50_med < p.p2_p50_min:
         return False
+    if len(tr) < p.p2_min_puntos and (
+        lejos < p.p2_corto_recorrido * f_v
+        or lejos / dur < p.p2_corto_v_neta * f_v
+        or iso_med < p.p2_corto_iso
+        or p50_med < p.p2_corto_p50
+    ):
+        return False
+    v = dxy / dts[:, None]
+    if len(v) > 1:
+        dv = np.hypot(*np.diff(v, axis=0).T)
+        if float(np.median(dv)) > p.p2_acel_max:
+            return False
+        if (
+            len(tr) >= p.p2_lento_min_puntos
+            and float(np.median(pasos)) < 1.0
+            and p50_med >= p.p2_lento_p50_min
+            and len(xy) >= 5
+        ):
+            vc = xy[3:] - xy[:-3]
+            vnc = np.hypot(vc[:, 0], vc[:, 1])
+            cos_t = (vc[:-1, 0] * vc[1:, 0] + vc[:-1, 1] * vc[1:, 1]) / (
+                vnc[:-1] * vnc[1:] + 1e-9
+            )
+        else:
+            vn = np.hypot(v[:, 0], v[:, 1])
+            cos_t = (v[:-1, 0] * v[1:, 0] + v[:-1, 1] * v[1:, 1]) / (
+                vn[:-1] * vn[1:] + 1e-9
+            )
+        if float(np.median(np.clip(cos_t, -1.0, 1.0))) < p.p2_cos_min:
+            return False
     tam_med = float(np.median(tams))
     tam_cv = float(np.std(tams) / max(float(np.mean(tams)), 1e-6))
     return (

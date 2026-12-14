@@ -54,6 +54,9 @@ class Parametros:
     pegado_sombra_max: float = (
         0.12  # dispersión máxima (en alturas de caja) de una sombra junto al jugador
     )
+    pegado_exterior_max: float = (
+        0.065  # dispersión máxima de sombra rígida fuera de toda caja
+    )
     # Un pie oscila casi solo en horizontal respecto a la caja (la zancada); el balón conducido
     # se mueve en las dos direcciones y más deprisa que la pierna. Si cumple las dos, no es pie.
     pegado_libre_sd_y: float = 0.06  # dispersión vertical mínima (alturas de caja)
@@ -96,6 +99,19 @@ class Parametros:
     # segunda pasada: pistas más baratas con criba de confianza
     p2_min_puntos: int = (
         8  # puntos mínimos en segunda pasada (evita ráfagas breves de manos o sombras)
+    )
+    p2_corto_min_puntos: int = 4  # mínimo para ráfagas cortas rápidas y muy nítidas
+    p2_corto_recorrido: float = (
+        12.0  # desplazamiento neto mínimo (px ref) en ráfaga corta
+    )
+    p2_corto_v_neta: float = 3.0  # velocidad neta mínima (px ref/frame) en ráfaga corta
+    p2_corto_iso: float = 8.0  # aislamiento mediano mínimo en ráfaga corta
+    p2_corto_p50: float = 15.0  # aislamiento p50 mediano mínimo en ráfaga corta
+    p2_lento_min_puntos: int = (
+        12  # puntos mínimos para medir coseno con cuerda de 3 frames
+    )
+    p2_lento_p50_min: float = (
+        12.0  # p50 mediano mínimo para cuerda de 3 frames en pista lenta
     )
     p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada
     p2_aislamiento: float = 2.0  # contraste neutro en segunda pasada
