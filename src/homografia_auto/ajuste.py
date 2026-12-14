@@ -145,22 +145,22 @@ def coste_directo_lote(
     for a in range(0, len(Z), 3000):
         z = Z[a : a + 3000]  # noqa: E203
         den, p = _dentro(
-            camara.proyectar(z[:, :8], pl.puntos(z[:, 8:]), optica, e0.w, e0.h), e0
+            camara.proyectar(z[:, :-2], pl.puntos(z[:, -2:]), optica, e0.w, e0.h), e0
         )
         vis = (den * pl.w).sum(1)
         dm, m = _dentro(
-            camara.proyectar(z[:, :8], _U * z[:, None, 8:], optica, e0.w, e0.h), e0
+            camara.proyectar(z[:, :-2], _U * z[:, None, -2:], optica, e0.w, e0.h), e0
         )
         hierba = ((e0.cesped[m[..., 1], m[..., 0]] > 0) & dm).sum(1) / np.maximum(
             dm.sum(1), 1
         )
-        g = camara.a_suelo_lote(z[:, :8], e0.hierba, optica, e0.w, e0.h)
+        g = camara.a_suelo_lote(z[:, :-2], e0.hierba, optica, e0.w, e0.h)
         with np.errstate(invalid="ignore"):
             en = (
                 (g[..., 0] > -4)
-                & (g[..., 0] < z[:, 8:9] + 4)
+                & (g[..., 0] < z[:, -2:-1] + 4)
                 & (g[..., 1] > -4)
-                & (g[..., 1] < z[:, 9:] + 4)
+                & (g[..., 1] < z[:, -1:] + 4)
             )
         falta = np.clip(0.4 - vis / pl.w.sum(), 0, 1) / 0.4
         base = 0.8 * (1 - hierba) + 0.8 * (1 - en.mean(1)) + 0.5 * falta
@@ -211,7 +211,7 @@ def coste_total(s: Solucion, e: Escena, tau: float) -> float:
     return float(c + coste_inverso(s.q, pols, e, s.optica, tau))
 
 
-ESCALA = np.array([2, 2, 0.6, 0.03, 0.03, 0.02, 0, 0.03, 2.0, 1.5])
+ESCALA = np.array([2, 2, 0.6, 0.03, 0.03, 0.02, 0, 0.03, 0.02, 2.0, 1.5])
 
 
 def _limites(q, regla, optica):
@@ -225,46 +225,75 @@ def _limites(q, regla, optica):
             -0.3,
             q[6] * 0.4,
             -0.35,
+            -0.35,
             regla.largo[0],
             regla.ancho[0],
         ]
     )
     hi = np.array(
-        [200, 160, 40.0, 9, 1.3, 0.3, q[6] * 2.5, 0.35, regla.largo[1], regla.ancho[1]]
+        [
+            200,
+            160,
+            40.0,
+            9,
+            1.3,
+            0.3,
+            q[6] * 2.5,
+            0.35,
+            0.35,
+            regla.largo[1],
+            regla.ancho[1],
+        ]
     )
     return lo, hi
 
 
 def _minimizar(res, s: Solucion, nfev: int) -> Solucion:
-    z = np.r_[s.q, s.largo, s.ancho]
+    q9 = np.r_[s.q, 0.0] if len(s.q) == 8 else s.q.copy()
+    z = np.r_[q9, s.largo, s.ancho]
     esc = ESCALA.copy()
     esc[6] = 0.04 * s.q[6]
     lo, hi = _limites(s.q, s.regla, s.optica)
     z = np.clip(z, lo + 1e-6, hi - 1e-6)
+    idx = (
+        np.arange(11)
+        if s.optica == "cilindrica"
+        else np.array([0, 1, 2, 3, 4, 5, 6, 7, 9, 10])
+    )
+    if s.optica != "cilindrica":
+        z[8] = 0.0
+
+    def f(d):
+        zz = z.copy()
+        zz[idx] = zz[idx] + d * esc[idx]
+        return res(zz)
+
     r = least_squares(
-        lambda d: res(z + d * esc),
-        np.zeros(10),
-        bounds=((lo - z) / esc, (hi - z) / esc),
+        f,
+        np.zeros(len(idx)),
+        bounds=((lo[idx] - z[idx]) / esc[idx], (hi[idx] - z[idx]) / esc[idx]),
         loss="soft_l1",
         f_scale=1.0,
         max_nfev=nfev,
     )
-    z = z + r.x * esc
+    z[idx] = z[idx] + r.x * esc[idx]
+    q_out = z[:9] if s.optica == "cilindrica" else z[:8]
     return Solucion(
-        z[:8], s.optica, s.regla, float(z[8]), float(z[9]), s.coste, grupo=s.grupo
+        q_out, s.optica, s.regla, float(z[9]), float(z[10]), s.coste, grupo=s.grupo
     )
 
 
-def _previa(z, regla) -> np.ndarray:
+def _previa(z, regla, optica: str = "plana") -> np.ndarray:
     """Tirón suave hacia lo normal: poca distorsión, poco giro y medidas típicas."""
-    return np.array(
-        [
-            z[7] / 0.1,
-            z[5] / 0.08,
-            (z[8] - regla.tipico[0]) / 8,
-            (z[9] - regla.tipico[1]) / 6,
-        ]
-    )
+    p = [
+        z[7] / 0.1,
+        z[5] / 0.08,
+        (z[-2] - regla.tipico[0]) / 8,
+        (z[-1] - regla.tipico[1]) / 6,
+    ]
+    if optica == "cilindrica":
+        p.append(z[8] / 0.25)
+    return np.array(p)
 
 
 def _interpolar(
@@ -297,10 +326,10 @@ def refinar_dt(s: Solucion, e: Escena, tau: float, nfev: int = 25) -> Solucion:
     pesos = pl.w * np.sqrt(8.0)
 
     def res(z):
-        pts = pl.puntos(z[8:][None])[0]
-        p = camara.proyectar(z[:8], pts, s.optica, e.w, e.h)
+        pts = pl.puntos(z[-2:][None])[0]
+        p = camara.proyectar(z[:-2], pts, s.optica, e.w, e.h)
         v = _interpolar(dt, p[:, 0], p[:, 1], float(tau))
-        return np.r_[v * pesos, _previa(z, s.regla)]
+        return np.r_[v * pesos, _previa(z, s.regla, s.optica)]
 
     return _minimizar(res, s, nfev)
 
@@ -379,13 +408,15 @@ def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion
             break
 
         def res(z):
-            m = modelo.marcas(s.regla, z[8], z[9])
+            m = modelo.marcas(s.regla, z[-2], z[-1])
             sal = []
             for k, t, c, n in obs:
-                p = camara.proyectar(z[:8], _por_parametro(m[k], t), s.optica, e.w, e.h)
+                p = camara.proyectar(
+                    z[:-2], _por_parametro(m[k], t), s.optica, e.w, e.h
+                )
                 peso = PESO.get(k.split("_")[0], 0.8) / np.sqrt(len(t) / 15)
                 sal.append(np.nan_to_num(((p - c) * n).sum(1), nan=50.0) * peso)
-            return np.r_[np.concatenate(sal), 0.5 * _previa(z, s.regla)]
+            return np.r_[np.concatenate(sal), 0.5 * _previa(z, s.regla, s.optica)]
 
         s = _minimizar(res, s, 25)
         c = coste_total(s, e, tau)

@@ -1,6 +1,7 @@
 """Cámara física: suelo del campo (metros) ↔ píxeles, con dos tipos de óptica.
 
-Parámetros (vector de 8): X, Y, altura (m), guiñada, cabeceo, giro (rad), f (px) y k.
+Parámetros (vector de 8 o 9): X, Y, altura (m), guiñada, cabeceo, giro (rad), f (px), k y
+(opcional en cilíndrica) cy (desplazamiento vertical del centro óptico en unidades focales).
 - «plana»: cámara normal con distorsión radial ligera (k = k1).
 - «cilindrica»: panorama cosido de las cámaras automáticas de banda (hasta 180°); una recta del
 campo
@@ -35,10 +36,11 @@ def proyectar(q, pts: np.ndarray, optica: str, w: int, h: int) -> np.ndarray:
     )
     x, y, z = np.moveaxis(np.einsum("nij,nmj->nmi", ejes(q), d), 2, 0)
     f, k = q[:, 6:7], q[:, 7:8]
+    cy = q[:, 8:9] if q.shape[1] > 8 else 0.0
     with np.errstate(all="ignore"):
         if optica == "cilindrica":
             t = np.arctan2(x, z)
-            u, v = t * (1 + k * t * t), y / np.hypot(x, z)
+            u, v = t * (1 + k * t * t), y / np.hypot(x, z) + cy
             malo = np.abs(t) > 1.75
         else:
             a, b = x / z, y / z
@@ -58,13 +60,14 @@ def a_suelo_lote(
 ) -> np.ndarray:
     """Píxeles (M×2) → suelo con cada una de las N cámaras (N×M×2). NaN por encima del horizonte."""
     f, k = Q[:, 6:7], Q[:, 7:8]
+    cy = Q[:, 8:9] if Q.shape[1] > 8 else 0.0
     u, v = (px[:, 0] - w / 2) / f, (px[:, 1] - h / 2) / f
     with np.errstate(all="ignore"):
         if optica == "cilindrica":
             t = u
             for _ in range(8):
                 t = u / (1 + k * t * t)
-            ray = np.stack([np.sin(t), v, np.cos(t)], 2)
+            ray = np.stack([np.sin(t), v - cy, np.cos(t)], 2)
         else:
             a, b = u, v
             for _ in range(8 if np.any(k) else 0):
