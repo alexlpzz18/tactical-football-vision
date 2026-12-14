@@ -31,7 +31,7 @@ REPARTO_PESO = 8.0
 
 def medir(sols: list[ajuste.Solucion], e: ajuste.Escena) -> dict:
     s = sols[0]
-    pols_dict = modelo.marcas(s.regla, s.largo, s.ancho)
+    pols_dict = modelo.marcas(s.regla, s.largo, s.ancho, incluir_opcionales=False)
     dims = np.array([s.largo, s.ancho])
     marcas = {}
     vis_xy, sup_xy = [], []
@@ -43,13 +43,13 @@ def medir(sols: list[ajuste.Solucion], e: ajuste.Escena) -> dict:
             sup_xy.append(xy[hay])
     n = sum(v[1] for v in marcas.values())
     apoyo = sum(a * m for a, m in marcas.values()) / max(n, 1)
-    explicada = 1 - ajuste.coste_inverso(
-        s.q, list(pols_dict.values()), e, s.optica, 0.004 * e.w
+    explicada = 1 - ajuste.coste_inverso_regla(
+        s.q, s.regla, s.largo, s.ancho, e, s.optica, 0.004 * e.w
     )
     escala = sum(
         a > ESCALA_APOYO
         for k, (a, m) in marcas.items()
-        if m > 20 and k.split("_")[0] in ("circulo", "area", "arco")
+        if m > 20 and modelo.tipo_marca(k) in ("circulo", "area", "arco")
     )
     # Una rival con la cámara rasante es la firma de la búsqueda aplastada (ver H_MINIMA): no es
     # una alternativa creíble y no debe restar ventaja a una solución con la cámara plausible.

@@ -33,7 +33,10 @@ def dibujar(
                 o, k, (int(x), int(y) - 4), 0, 0.4, (255, 255, 255), 1, cv2.LINE_AA
             )
         txt = f"{s.optica} {s.largo:.1f}x{s.ancho:.1f} m"
-        txt += f"  area {s.regla.area}  h={s.q[2]:.1f} f={s.q[6]:.0f} k={s.q[7]:.2f}"
+        aw, ad = s.regla.area
+        txt += (
+            f"  area ({aw:.1f}, {ad:.1f})  h={s.q[2]:.1f} f={s.q[6]:.0f} k={s.q[7]:.2f}"
+        )
         txt += "  " + " ".join(
             f"{k}={v:.2f}" for k, v in medidas.items() if not isinstance(v, dict)
         )

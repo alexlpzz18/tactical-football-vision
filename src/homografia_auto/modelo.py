@@ -2,7 +2,7 @@
 estiman.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -21,6 +21,8 @@ class Reglamento:
     largo: tuple[float, float]  # rango plausible
     ancho: tuple[float, float]
     tipico: tuple[float, float]
+    rango_area: tuple[tuple[float, float], tuple[float, float]] | None = None
+    opcionales: frozenset[str] = frozenset()
 
 
 # Variantes que se pintan de verdad; la pipeline prueba todas y se queda con la que explica la
@@ -36,15 +38,35 @@ _F11 = Reglamento(
     (101, 65),
 )
 _F7 = Reglamento(
-    (26.0, 12.0), (12.0, 3.0), 6.0, (9.0, 6.0), 13.0, (48, 68), (30, 46), (60, 40)
+    (23.5, 10.75),
+    (12.0, 3.5),
+    6.0,
+    (9.0, 6.0),
+    13.0,
+    (48, 68),
+    (30, 46),
+    (60, 40),
+    rango_area=((20.0, 27.0), (9.0, 12.5)),
+    opcionales=frozenset({"arco", "chica", "fuera_juego"}),
 )
 REGLAMENTO = {
     "F11": (_F11,),
-    "F7": (_F7, replace(_F7, area=(24.0, 11.0), area_chica=(12.0, 4.0))),
+    "F7": (_F7,),
 }
 
 
-def marcas(r: Reglamento, largo: float, ancho: float) -> dict[str, np.ndarray]:
+def tipo_marca(nombre: str) -> str:
+    """Nombre de marca sin sufijo de lado/banda ('fuera_juego_i' -> 'fuera_juego')."""
+    return (
+        nombre.rsplit("_", 1)[0]
+        if nombre.endswith(("_i", "_d", "_0", "_1"))
+        else nombre
+    )
+
+
+def marcas(
+    r: Reglamento, largo: float, ancho: float, incluir_opcionales: bool = True
+) -> dict[str, np.ndarray]:
     """Nombre → polilínea (N×2, metros)."""
     m = ancho / 2
     sal = {
@@ -58,17 +80,27 @@ def marcas(r: Reglamento, largo: float, ancho: float) -> dict[str, np.ndarray]:
     b = np.linspace(-cae, cae, 25)
     for lado, x0, s in (("i", 0.0, 1.0), ("d", largo, -1.0)):
         sal[f"fondo_{lado}"] = [(x0, 0), (x0, ancho)]
-        for nom, (an, pr) in (("area", r.area), ("chica", r.area_chica)):
-            sal[f"{nom}_{lado}"] = [
-                (x0, m - an / 2),
-                (x0 + s * pr, m - an / 2),
-                (x0 + s * pr, m + an / 2),
-                (x0, m + an / 2),
-            ]
-        sal[f"arco_{lado}"] = np.c_[
-            x0 + s * (r.arco[0] + r.arco[1] * np.cos(b)), m + r.arco[1] * np.sin(b)
+        an, pr = r.area
+        sal[f"area_{lado}"] = [
+            (x0, m - an / 2),
+            (x0 + s * pr, m - an / 2),
+            (x0 + s * pr, m + an / 2),
+            (x0, m + an / 2),
         ]
-        if r.fuera_juego:
+        if incluir_opcionales or "chica" not in r.opcionales:
+            an_c, pr_c = r.area_chica
+            sal[f"chica_{lado}"] = [
+                (x0, m - an_c / 2),
+                (x0 + s * pr_c, m - an_c / 2),
+                (x0 + s * pr_c, m + an_c / 2),
+                (x0, m + an_c / 2),
+            ]
+        if incluir_opcionales or "arco" not in r.opcionales:
+            sal[f"arco_{lado}"] = np.c_[
+                x0 + s * (r.arco[0] + r.arco[1] * np.cos(b)),
+                m + r.arco[1] * np.sin(b),
+            ]
+        if r.fuera_juego and (incluir_opcionales or "fuera_juego" not in r.opcionales):
             sal[f"fuera_juego_{lado}"] = [
                 (x0 + s * r.fuera_juego, 0),
                 (x0 + s * r.fuera_juego, ancho),
