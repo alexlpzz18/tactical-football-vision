@@ -44,6 +44,8 @@ class Parametros:
     # extensión predictiva
     ext_radio: float = 2.5  # radio del cono predictivo por frame (px de referencia)
     ext_aislamiento: float = 10.0  # aislamiento mínimo frente a la mediana del anillo
+    ext_aislamiento_largo: float = 6.0  # el mismo umbral para pistas largas
+    ext_largo_min: int = 15  # puntos desde los que una pista cuenta como larga
     ext_hueco_max: int = 1  # salto máximo en frames al extender un extremo
     # segunda pasada: pistas más baratas con criba de confianza
     p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada

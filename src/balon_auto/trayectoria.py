@@ -157,6 +157,10 @@ def _extender_extremo(
         return []
     t_cur, x_cur, y_cur = tr[0] if paso < 0 else tr[-1]
     t_cur = int(t_cur)
+    # Una pista larga ya es de fiar: su cono admite candidatos menos aislados.
+    umbral = (
+        p.ext_aislamiento_largo if len(tr) >= p.ext_largo_min else p.ext_aislamiento
+    )
     extra = []
     while True:
         hallado = False
@@ -167,7 +171,7 @@ def _extender_extremo(
             c = P.get(t_sig)
             if c is None or not len(c):
                 continue
-            cand = c[c[:, 4] >= p.ext_aislamiento]
+            cand = c[c[:, 4] >= umbral]
             if not len(cand):
                 continue
             px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
