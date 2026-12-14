@@ -1,0 +1,59 @@
+"""Balón automático en un vídeo de cámara fija, sin entrenar nada: movimiento + física.
+
+    from src.balon_auto import rastrear
+    balon = rastrear(frames, calibracion, personas, fps)   # {frame: (x, y)}; sin balón, no está
+
+- `frames`: iterable de imágenes BGR CONSECUTIVAS (solo se guardan tres a la vez).
+- `calibracion`: la de `src.homografia_auto.calibrar`; limita la búsqueda al volumen de juego.
+- `personas`: {frame: cajas N×4 (x1, y1, x2, y2)}; vale con que haya cajas cada pocos frames.
+"""
+
+from collections.abc import Iterable
+
+import numpy as np
+
+from src.balon_auto import campo, movimiento, trayectoria
+from src.balon_auto.parametros import ANCHO_REF, FPS_REF, Parametros
+
+DESFASE_PERSONAS = 3  # frames a los que se sigue usando una caja
+
+
+def _cajas(personas: dict, t: int) -> np.ndarray:
+    cerca = [k for k in range(t - DESFASE_PERSONAS, t + DESFASE_PERSONAS + 1)]
+    cerca = [k for k in cerca if k in personas]
+    if not cerca:
+        return np.zeros((0, 4))
+    return np.asarray(personas[min(cerca, key=lambda k: abs(k - t))], float).reshape(
+        -1, 4
+    )
+
+
+def rastrear(
+    frames: Iterable[np.ndarray],
+    calibracion=None,
+    personas: dict | None = None,
+    fps: float = FPS_REF,
+    p: Parametros = Parametros(),
+) -> dict[int, tuple[float, float]]:
+    """Posición del balón por frame, en píxeles de la imagen. Donde no lo ve claro, calla."""
+    zona = campo.zona_de_juego(calibracion, p) if calibracion is not None else None
+    P, castigo = {}, {}
+    escala, a, b = 1.0, None, None
+    for t, c in enumerate(frames):
+        if a is not None:
+            escala = ANCHO_REF / c.shape[1]
+            k = movimiento.candidatos(movimiento.diferencia(a, b, c), zona, p)
+            mal = p.persona * campo.sobre_persona(
+                k[:, :2], _cajas(personas or {}, t - 1)
+            )
+            if calibracion is not None and len(k):
+                mal = mal + p.fuera * campo.fuera_del_campo(calibracion, k[:, :2])
+            k[:, :2] *= escala * fps / FPS_REF  # a velocidades de referencia
+            P[t - 1], castigo[t - 1] = k, mal
+        a, b = b, c
+    tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p), p)
+    vuelta = escala * fps / FPS_REF
+    return {
+        t: (x / vuelta, y / vuelta)
+        for t, (x, y) in trayectoria.rellenar(tramos).items()
+    }
