@@ -359,7 +359,16 @@ def enganchar(s: Solucion, e: Escena, radio: float, n: int = 80):
 
 
 def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion:
-    """Ajuste fino: cada marca a su cresta más cercana, medido en la normal."""
+    """Ajuste fino: cada marca a su cresta más cercana, medido en la normal.
+
+    Un radio grande puede enganchar una marca a la raya paralela de al lado y arrastrar
+    el campo entero. Por eso cada etapa se juzga con el coste global (todas las rayas,
+    en las dos direcciones) y se devuelve la mejor etapa refinada, no la última.
+    """
+    tau = 0.005 * e.w
+    # Sin etapa previa: toda solución pasa al menos por un radio, para que una cámara mala
+    # no conserve un coste sin refinar que la ponga por delante de las refinadas.
+    mejor, c_mejor = s, np.inf
     for r in radios:
         obs = [
             (k, t[h], c[h], n[h])
@@ -367,7 +376,7 @@ def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion
             if h.sum() >= 5
         ]
         if sum(len(o[1]) for o in obs) < 40:
-            return s
+            break
 
         def res(z):
             m = modelo.marcas(s.regla, z[8], z[9])
@@ -379,7 +388,10 @@ def refinar_crestas(s: Solucion, e: Escena, radios=(12, 8, 5, 4, 3)) -> Solucion
             return np.r_[np.concatenate(sal), 0.5 * _previa(z, s.regla)]
 
         s = _minimizar(res, s, 25)
-    return s
+        c = coste_total(s, e, tau)
+        if c < c_mejor:
+            mejor, c_mejor = s, c
+    return mejor
 
 
 def _con_inverso(Z, c, n, regla, e, optica, tau):
