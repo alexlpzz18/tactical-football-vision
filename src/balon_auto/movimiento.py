@@ -13,7 +13,9 @@ def diferencia(antes: np.ndarray, ahora: np.ndarray, despues: np.ndarray) -> np.
 
 
 def candidatos(dif: np.ndarray, zona: np.ndarray | None, p: Parametros) -> np.ndarray:
-    """N×4: x, y, pico y aislamiento (pico frente al percentil 90 de su anillo)."""
+    """N×5: x, y, pico, aislamiento (pico frente al percentil 90 de su anillo) y el mismo frente
+    a la mediana del anillo, que aguanta un anillo medio ocupado por piernas en movimiento.
+    """
     h, w = dif.shape
     e = w / ANCHO_REF
     r = max(6, round(12 * e))  # media ventana
@@ -40,6 +42,7 @@ def candidatos(dif: np.ndarray, zona: np.ndarray | None, p: Parametros) -> np.nd
                 y + (m * yy).sum() / s,
                 v[r, r],
                 v[r, r] / (np.percentile(v[anillo], 90) + 1.0),
+                v[r, r] / (np.percentile(v[anillo], 50) + 1.0),
             )
         )
-    return np.array(sal, float).reshape(-1, 4)
+    return np.array(sal, float).reshape(-1, 5)

@@ -28,6 +28,25 @@ def _cajas(personas: dict, t: int) -> np.ndarray:
     )
 
 
+def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
+    """¿El tramo se mueve CON una persona? Un pie, un brazo o una cabeza guardan una posición
+    casi fija respecto a la caja de su dueño; el balón, aunque vaya pegado al pie, no.
+    """
+    rel = []
+    for t, x, y in tr:
+        c = todas.get(int(t), np.zeros((0, 4)))
+        if not len(c):
+            return False
+        q = np.array([x, y]) / vuelta
+        cx, al = (c[:, 0] + c[:, 2]) / 2, c[:, 3] - c[:, 1]
+        d = np.hypot(q[0] - cx, q[1] - c[:, 3]) / al
+        j = d.argmin()
+        if d[j] > 1.0:
+            return False
+        rel.append([(q[0] - cx[j]) / al[j], (q[1] - c[j, 3]) / al[j]])
+    return bool(np.hypot(*np.std(rel, 0)) < p.pegado_max)
+
+
 def rastrear(
     frames: Iterable[np.ndarray],
     calibracion=None,
@@ -37,15 +56,19 @@ def rastrear(
 ) -> dict[int, tuple[float, float]]:
     """Posición del balón por frame, en píxeles de la imagen. Donde no lo ve claro, calla."""
     zona = campo.zona_de_juego(calibracion, p) if calibracion is not None else None
-    P, castigo = {}, {}
+    P, castigo, todas = {}, {}, {}
     escala, a, b = 1.0, None, None
     for t, c in enumerate(frames):
         if a is not None:
             escala = ANCHO_REF / c.shape[1]
             k = movimiento.candidatos(movimiento.diferencia(a, b, c), zona, p)
-            mal = p.persona * campo.sobre_persona(
-                k[:, :2], _cajas(personas or {}, t - 1)
-            )
+            cajas = todas[t - 1] = _cajas(personas or {}, t - 1)
+            mal = p.persona * campo.sobre_persona(k[:, :2], cajas)
+            # Junto a un cuerpo, el anillo se llena de piernas que se mueven: el percentil 90
+            # mide la pierna, no el fondo. Ahí el aislamiento se mide contra la mediana; la
+            # trayectoria (velocidad, alejamiento) es la que separa el balón del pie.
+            cerca = campo.junto_a_persona(k[:, :2], cajas)
+            k[cerca, 3] = np.maximum(k[cerca, 3], p.junto_mediana * k[cerca, 4])
             if calibracion is not None and len(k):
                 mal = mal + p.fuera * campo.fuera_del_campo(calibracion, k[:, :2])
             k[:, :2] *= escala * fps / FPS_REF  # a velocidades de referencia
@@ -53,6 +76,7 @@ def rastrear(
         a, b = b, c
     tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p), p)
     vuelta = escala * fps / FPS_REF
+    tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p)]
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

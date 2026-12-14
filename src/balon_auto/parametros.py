@@ -30,6 +30,12 @@ class Parametros:
     lento: float = 1.5  # penalización de lo casi parado
     v_lento: float = 1.5
     persona: float = 1.0  # penalización sobre cabeza o torso
+    pegado_max: float = (
+        0.25  # dispersión (en alturas de caja) por debajo de la cual es un cuerpo
+    )
+    junto_mediana: float = (
+        0.4  # peso del aislamiento frente a la mediana junto a un cuerpo
+    )
     fuera: float = 0.5  # penalización si su vertical cae fuera del campo
     # criba de trayectorias
     v_neta: float = 0.5  # alejamiento mínimo del origen por frame
