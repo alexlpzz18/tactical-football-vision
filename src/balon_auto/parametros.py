@@ -54,6 +54,12 @@ class Parametros:
     pegado_sombra_max: float = (
         0.12  # dispersión máxima (en alturas de caja) de una sombra junto al jugador
     )
+    # Un pie oscila casi solo en horizontal respecto a la caja (la zancada); el balón conducido
+    # se mueve en las dos direcciones y más deprisa que la pierna. Si cumple las dos, no es pie.
+    pegado_libre_sd_y: float = 0.06  # dispersión vertical mínima (alturas de caja)
+    pegado_libre_v: float = (
+        0.09  # paso relativo mediano mínimo (alturas por frame a 25 fps)
+    )
     giro_cos_max: float = (
         -0.75  # coseno por debajo del cual un giro brusco parte la pista antes de _pegado
     )

@@ -29,7 +29,7 @@ def _cajas(personas: dict, t: int) -> np.ndarray:
     )
 
 
-def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
+def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros, fps: float) -> bool:
     """¿El tramo se mueve CON una persona? Un pie, un brazo o una cabeza guardan una posición
     casi fija respecto a la caja de su dueño; el balón, aunque vaya pegado al pie, no.
     """
@@ -52,7 +52,13 @@ def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
     if len(rel) < 2:
         return d_max <= 1.0
     lim = p.pegado_max if d_max <= 1.0 else p.pegado_sombra_max
-    return bool(np.hypot(*np.std(rel, 0)) < lim)
+    rel = np.asarray(rel)
+    sd = np.std(rel, 0)
+    # Movimiento RESPECTO a la caja: la pierna va y viene en horizontal; el balón que el
+    # jugador empuja se separa también en profundidad (vertical) y a más velocidad.
+    paso = np.median(np.hypot(*np.diff(rel, axis=0).T)) * fps / FPS_REF
+    libre = sd[1] >= p.pegado_libre_sd_y and paso >= p.pegado_libre_v
+    return bool(np.hypot(*sd) < lim) and not libre
 
 
 def _sobre_cuerpo(tr: list, P: dict, encima: dict) -> float:
@@ -133,7 +139,7 @@ def rastrear(
         tr
         for tr in tramos
         if _sobre_cuerpo(tr, P, encima) < p.encima_min
-        or not _pegado(tr, todas, vuelta, p)
+        or not _pegado(tr, todas, vuelta, p, fps)
     ]
     ext1 = trayectoria.extender(tramos, P, p)
     if calibracion is not None:
@@ -188,7 +194,7 @@ def rastrear(
     # que conserva su posición respecto a la caja de una persona durante TODO su recorrido es
     # parte de esa persona, esté donde esté de su cuerpo.
     tramos = trayectoria.separar_giros(tramos, p)
-    tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p)]
+    tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p, fps)]
     if calibracion is not None:
         tramos = trayectoria.sin_vuelos_largos(
             tramos,
