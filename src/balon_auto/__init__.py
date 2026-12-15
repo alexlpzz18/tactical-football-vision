@@ -29,23 +29,40 @@ def _cajas(personas: dict, t: int) -> np.ndarray:
     )
 
 
-def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros) -> bool:
+def _pegado(tr: list, todas: dict, vuelta: float, p: Parametros, fps: float) -> bool:
     """¿El tramo se mueve CON una persona? Un pie, un brazo o una cabeza guardan una posición
     casi fija respecto a la caja de su dueño; el balón, aunque vaya pegado al pie, no.
     """
-    rel = []
+    rel, d_max, en_caja = [], 0.0, 0
     for t, x, y in tr:
         c = todas.get(int(t), np.zeros((0, 4)))
         if not len(c):
-            return False
+            # Un frame suelto sin cajas (el detector parpadea) no dice nada del tramo.
+            continue
         q = np.array([x, y]) / vuelta
+        en_caja += int(campo.en_persona(q.reshape(1, 2), c)[0])
         cx, al = (c[:, 0] + c[:, 2]) / 2, c[:, 3] - c[:, 1]
         d = np.hypot(q[0] - cx, q[1] - c[:, 3]) / al
         j = d.argmin()
-        if d[j] > 1.0:
+        if d[j] > p.pegado_sombra_dist:
             return False
+        d_max = max(d_max, float(d[j]))
         rel.append([(q[0] - cx[j]) / al[j], (q[1] - c[j, 3]) / al[j]])
-    return bool(np.hypot(*np.std(rel, 0)) < p.pegado_max)
+    if len(rel) < p.pegado_cobertura * len(tr):
+        return False
+    if len(rel) < 2:
+        return d_max <= 1.0
+    if en_caja < p.pegado_en_caja_min * len(rel):
+        lim = p.pegado_exterior_max
+    else:
+        lim = p.pegado_max if d_max <= 1.0 else p.pegado_sombra_max
+    rel = np.asarray(rel)
+    sd = np.std(rel, 0)
+    # Movimiento RESPECTO a la caja: la pierna va y viene en horizontal; el balón que el
+    # jugador empuja se separa también en profundidad (vertical) y a más velocidad.
+    paso = np.median(np.hypot(*np.diff(rel, axis=0).T)) * fps / FPS_REF
+    libre = sd[1] >= p.pegado_libre_sd_y and paso >= p.pegado_libre_v
+    return bool(np.hypot(*sd) < lim) and not libre
 
 
 def _sobre_cuerpo(tr: list, P: dict, encima: dict) -> float:
@@ -126,13 +143,17 @@ def rastrear(
         tr
         for tr in tramos
         if _sobre_cuerpo(tr, P, encima) < p.encima_min
-        or not _pegado(tr, todas, vuelta, p)
+        or not _pegado(tr, todas, vuelta, p, fps)
     ]
-    ocupados = {
-        ti
-        for tr in trayectoria.extender(tramos, P, p)
-        for ti in range(int(tr[0][0]), int(tr[-1][0]) + 1)
-    }
+    ext1 = trayectoria.extender(tramos, P, p)
+    if calibracion is not None:
+        vivas = [
+            not campo.fuera_del_campo(calibracion, np.array(tr)[:, 1:] / vuelta).all()
+            for tr in ext1
+        ]
+        tramos = [tr for tr, ok in zip(tramos, vivas) if ok]
+        ext1 = [tr for tr, ok in zip(ext1, vivas) if ok]
+    ocupados = {ti for tr in ext1 for ti in range(int(tr[0][0]), int(tr[-1][0]) + 1)}
     tams = [
         P[int(t)][int(np.hypot(P[int(t)][:, 0] - x, P[int(t)][:, 1] - y).argmin()), 5]
         for tr in tramos
@@ -173,6 +194,21 @@ def rastrear(
         tramos, n_frames, dif_ini, dif_fin, zona, vuelta, escala, P, p
     )
     tramos = trayectoria.sostener(tramos, n_frames, p)
+    # Con el juego parado, lo que se mueve suele ser el pie o la sombra de alguien: una pista
+    # que conserva su posición respecto a la caja de una persona durante TODO su recorrido es
+    # parte de esa persona, esté donde esté de su cuerpo.
+    tramos = trayectoria.separar_giros(tramos, p)
+    tramos = [tr for tr in tramos if not _pegado(tr, todas, vuelta, p, fps)]
+    tramos = trayectoria.rescatar_huecos(
+        tramos,
+        P,
+        en_caja,
+        fuera,
+        encima,
+        tam_balon,
+        p,
+        lambda tr: _pegado(tr, todas, vuelta, p, fps),
+    )
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

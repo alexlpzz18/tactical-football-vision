@@ -14,6 +14,9 @@ FPS_REF = 25.0
 class Parametros:
     # candidatos
     umbral: float = 5.0  # diferencia mínima entre frames (niveles de gris)
+    ruido_p99: float = (
+        2.5  # umbral mínimo = este factor × p99 de la diferencia del frame
+    )
     lado_max: float = 9.0  # lado máximo de la mancha a media altura
     # modelo físico en metros (escala local de la calibración)
     escala_ref: float = (
@@ -36,9 +39,38 @@ class Parametros:
     hueco: float = 0.3  # coste por frame saltado
     lento: float = 1.5  # penalización de lo casi parado
     v_lento: float = 1.5
-    persona: float = 1.0  # penalización sobre cabeza o torso
+    persona: float = (
+        1.6  # penalización sobre cabeza o torso (pistas paralelas al balón)
+    )
     pegado_max: float = (
         0.25  # dispersión (en alturas de caja) por debajo de la cual es un cuerpo
+    )
+    pegado_cobertura: float = (
+        0.8  # fracción mínima del tramo con caja para juzgar si va pegado
+    )
+    pegado_sombra_dist: float = (
+        1.5  # distancia máxima (en alturas de caja) para sombras rígidas de un jugador
+    )
+    pegado_sombra_max: float = (
+        0.12  # dispersión máxima (en alturas de caja) de una sombra junto al jugador
+    )
+    pegado_exterior_max: float = (
+        0.065  # dispersión máxima de sombra rígida fuera de toda caja
+    )
+    pegado_en_caja_min: float = (
+        0.5  # fracción mínima dentro de caja para aplicar la tolerancia interior
+    )
+    # Un pie oscila casi solo en horizontal respecto a la caja (la zancada); el balón conducido
+    # se mueve en las dos direcciones y más deprisa que la pierna. Si cumple las dos, no es pie.
+    pegado_libre_sd_y: float = 0.06  # dispersión vertical mínima (alturas de caja)
+    pegado_libre_v: float = (
+        0.09  # paso relativo mediano mínimo (alturas por frame a 25 fps)
+    )
+    giro_cos_max: float = (
+        -0.75  # coseno por debajo del cual un giro brusco parte la pista antes de _pegado
+    )
+    giro_v_min: float = (
+        0.55  # velocidad mínima (px ref/frame) en ambos pasos para partir un giro
     )
     junto_mediana: float = (
         0.4  # peso del aislamiento frente a la mediana junto a un cuerpo
@@ -70,7 +102,34 @@ class Parametros:
     ext_sobre_cos: float = (
         0.85  # coseno mínimo al extender sobre núcleo en cabeza o torso
     )
+    ext_hueco_largo: int = 2  # salto máximo en frames al extender una pista larga
+    ext_salto_aislamiento: float = 8.0  # p50 mínimo para salto de >1 frame al extender
+    ext_salto_cos: float = 0.85  # coseno direccional mínimo para salto de >1 frame
+    # rescate en corredor entre pistas confirmadas tras la criba final
+    cor_radio: float = (
+        20.0  # radio del tubo (px ref) alrededor del segmento entre dos pistas
+    )
+    cor_min_puntos: int = 6  # puntos mínimos de una subpista rescatada en corredor
+    cor_iso_min: float = 2.5  # aislamiento mediano mínimo en corredor
+    cor_p50_min: float = 6.5  # p50 mediano mínimo en corredor
+    cor_tam_rel: float = 1.5  # tamaño máximo relativo al balón aprendido en corredor
     # segunda pasada: pistas más baratas con criba de confianza
+    p2_min_puntos: int = (
+        8  # puntos mínimos en segunda pasada (evita ráfagas breves de manos o sombras)
+    )
+    p2_corto_min_puntos: int = 4  # mínimo para ráfagas cortas rápidas y muy nítidas
+    p2_corto_recorrido: float = (
+        12.0  # desplazamiento neto mínimo (px ref) en ráfaga corta
+    )
+    p2_corto_v_neta: float = 3.0  # velocidad neta mínima (px ref/frame) en ráfaga corta
+    p2_corto_iso: float = 8.0  # aislamiento mediano mínimo en ráfaga corta
+    p2_corto_p50: float = 15.0  # aislamiento p50 mediano mínimo en ráfaga corta
+    p2_lento_min_puntos: int = (
+        12  # puntos mínimos para medir coseno con cuerda de 3 frames
+    )
+    p2_lento_p50_min: float = (
+        12.0  # p50 mediano mínimo para cuerda de 3 frames en pista lenta
+    )
     p2_inicio: float = 2.0  # coste de abrir una pista en segunda pasada
     p2_aislamiento: float = 2.0  # contraste neutro en segunda pasada
     p2_lento: float = 0.3  # penalización de lo lento en segunda pasada

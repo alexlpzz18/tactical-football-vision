@@ -91,7 +91,15 @@ def candidatos(
     anillo = (np.hypot(xx, yy) >= 7 / 12 * r) & (np.hypot(xx, yy) <= r)
     lado = max(3.0, p.lado_max * e)
     lado_nuc = max(2.0, p.nucleo_lado_max * e)
-    pico = (dif >= cv2.dilate(dif, np.ones((5, 5)))) & (dif >= p.umbral)
+    # Umbral según el ruido del propio frame: el códec del .mp4 deja un suelo de diferencias que
+    # cambia de un clip a otro (p99 de 2,5 a 10 niveles). Se mide en una rejilla 1/4 dentro del
+    # campo para que los cuerpos que se mueven fuera no lo inflen.
+    umbral = p.umbral
+    if p.ruido_p99 > 0:
+        sub = dif[::4, ::4] if zona is None else dif[::4, ::4][zona[::4, ::4] > 0]
+        if sub.size:
+            umbral = max(umbral, p.ruido_p99 * float(np.percentile(sub, 99)))
+    pico = (dif >= cv2.dilate(dif, np.ones((5, 5)))) & (dif >= umbral)
     if zona is not None:
         pico &= zona > 0
     pico[:r], pico[h - r :], pico[:, :r], pico[:, w - r :] = 0, 0, 0, 0  # noqa: E203

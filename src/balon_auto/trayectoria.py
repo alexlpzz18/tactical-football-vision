@@ -5,6 +5,8 @@ contraste y se penaliza acelerar, con un tope para admitir golpeos y botes. «Si
 un estado, y abrir una trayectoria cuesta, así que un destello suelto no compensa.
 """
 
+from dataclasses import replace
+
 import numpy as np
 
 from src.balon_auto.parametros import Parametros
@@ -118,9 +120,11 @@ def confiable(
     fuera: dict,
     tam_balon: float,
     p: Parametros,
+    corredor: bool = False,
 ) -> bool:
-    """Criba de confianza para pistas abiertas en segunda pasada con menor umbral."""
-    if len(tr) < p.min_puntos:
+    """Criba de confianza para pistas abiertas en segunda pasada o en corredor."""
+    min_pts = p.cor_min_puntos if corredor else p.p2_corto_min_puntos
+    if len(tr) < min_pts:
         return False
     pts = np.asarray(tr, float)
     ts, xy = pts[:, 0].astype(int), pts[:, 1:3]
@@ -139,17 +143,6 @@ def confiable(
     pasos = np.hypot(dxy[:, 0], dxy[:, 1])
     if lejos / max(float(pasos.sum()), 1e-6) < p.p2_rectitud_min:
         return False
-    v = dxy / dts[:, None]
-    if len(v) > 1:
-        dv = np.hypot(*np.diff(v, axis=0).T)
-        if float(np.median(dv)) > p.p2_acel_max:
-            return False
-        vn = np.hypot(v[:, 0], v[:, 1])
-        cos_t = (v[:-1, 0] * v[1:, 0] + v[:-1, 1] * v[1:, 1]) / (
-            vn[:-1] * vn[1:] + 1e-9
-        )
-        if float(np.median(np.clip(cos_t, -1.0, 1.0))) < p.p2_cos_min:
-            return False
     isos, p50s, tams, ars = [], [], [], []
     n_caja = n_fuera = 0
     for ti, x, y in zip(ts, xy[:, 0], xy[:, 1]):
@@ -163,13 +156,48 @@ def confiable(
         n_fuera += int(fuera[int(ti)][j])
     if n_caja / len(tr) >= p.encima_min or n_fuera / len(tr) >= 0.5:
         return False
-    if float(np.median(isos)) < p.p2_iso_min or float(np.median(p50s)) < p.p2_p50_min:
+    iso_med, p50_med = float(np.median(isos)), float(np.median(p50s))
+    iso_min = p.cor_iso_min if corredor else p.p2_iso_min
+    p50_min = p.cor_p50_min if corredor else p.p2_p50_min
+    if iso_med < iso_min or p50_med < p50_min:
         return False
+    if (
+        not corredor
+        and len(tr) < p.p2_min_puntos
+        and (
+            lejos < p.p2_corto_recorrido * f_v
+            or lejos / dur < p.p2_corto_v_neta * f_v
+            or iso_med < p.p2_corto_iso
+            or p50_med < p.p2_corto_p50
+        )
+    ):
+        return False
+    v = dxy / dts[:, None]
+    if len(v) > 1:
+        dv = np.hypot(*np.diff(v, axis=0).T)
+        if float(np.median(dv)) > p.p2_acel_max:
+            return False
+        lento_cuerda = corredor or (
+            len(tr) >= p.p2_lento_min_puntos and p50_med >= p.p2_lento_p50_min
+        )
+        if lento_cuerda and float(np.median(pasos)) < 1.0 and len(xy) >= 5:
+            vc = xy[3:] - xy[:-3]
+            vnc = np.hypot(vc[:, 0], vc[:, 1])
+            cos_t = (vc[:-1, 0] * vc[1:, 0] + vc[:-1, 1] * vc[1:, 1]) / (
+                vnc[:-1] * vnc[1:] + 1e-9
+            )
+        else:
+            vn = np.hypot(v[:, 0], v[:, 1])
+            cos_t = (v[:-1, 0] * v[1:, 0] + v[:-1, 1] * v[1:, 1]) / (
+                vn[:-1] * vn[1:] + 1e-9
+            )
+        if float(np.median(np.clip(cos_t, -1.0, 1.0))) < p.p2_cos_min:
+            return False
     tam_med = float(np.median(tams))
     tam_cv = float(np.std(tams) / max(float(np.mean(tams)), 1e-6))
     return (
         tam_med <= p.p2_tam_rel_max * tam_balon
-        and tam_cv <= p.p2_tam_cv_max
+        and (corredor or tam_cv <= p.p2_tam_cv_max)
         and float(np.median(ars)) <= p.p2_aspecto_max
     )
 
@@ -199,6 +227,7 @@ def _buscar_nucleo_ext(
     P_junto: dict | None,
     sobre_j: dict | None,
     p: Parametros,
+    g: int = 1,
 ) -> tuple[float, float, float, float] | None:
     """Busca un núcleo compacto junto a un jugador consistente en dirección."""
     if P_junto is None:
@@ -206,31 +235,36 @@ def _buscar_nucleo_ext(
     cj = P_junto.get(t_sig)
     if cj is None or not len(cj):
         return None
-    px, py = x_cur + paso * vx, y_cur + paso * vy
+    px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
     d = np.hypot(cj[:, 0] - px, cj[:, 1] - py)
     vn = float(np.hypot(vx, vy))
-    ok = (cj[:, 4] >= umbral) & (d <= p.ext_radio * f_a)
+    p50_min = p.ext_salto_aislamiento if g > 1 else umbral
+    ok = (cj[:, 4] >= p50_min) & (d <= p.ext_radio * f_a)
     sb = sobre_j.get(t_sig) if sobre_j is not None else None
     if sb is not None:
-        ok_sb = (
-            larga
-            & (d <= p.ext_sobre_radio * f_a)
-            & (cj[:, 4] >= p.ext_sobre_aislamiento)
-        )
-        ok &= (~sb) | ok_sb
+        if g > 1:
+            ok &= ~sb
+        else:
+            ok_sb = (
+                larga
+                & (d <= p.ext_sobre_radio * f_a)
+                & (cj[:, 4] >= p.ext_sobre_aislamiento)
+            )
+            ok &= (~sb) | ok_sb
     if not ok.any():
         return None
+    cos_min = p.ext_salto_cos if g > 1 else p.ext_junto_cos
     for idx in np.flatnonzero(ok)[np.argsort(d[ok])]:
         qx, qy = float(cj[idx, 0]), float(cj[idx, 1])
-        vsx, vsy = paso * (qx - x_cur), paso * (qy - y_cur)
+        vsx, vsy = paso * (qx - x_cur) / g, paso * (qy - y_cur) / g
         sp = float(np.hypot(vsx, vsy))
         if not (p.v_neta * f_v <= sp <= p.vmax * f_s):
             continue
         cos_v = (vsx * vx + vsy * vy) / (sp * vn + 1e-9)
-        if sb is not None and bool(sb[idx]):
+        if g == 1 and sb is not None and bool(sb[idx]):
             if cos_v < p.ext_sobre_cos or not (0.5 * vn <= sp <= 1.5 * vn):
                 continue
-        elif cos_v < p.ext_junto_cos:
+        elif cos_v < cos_min or (g > 1 and not (0.5 * vn <= sp <= 1.5 * vn)):
             continue
         return qx, qy, vsx, vsy
     return None
@@ -255,30 +289,41 @@ def _extender_extremo(
     f_v, f_a, f_s = _esc_punto(P, t_cur, x_cur, y_cur)
     if np.hypot(vx, vy) < p.v_neta * f_v:
         return []
-    # Una pista larga ya es de fiar: su cono admite candidatos menos aislados.
+    # Una pista larga ya es de fiar: su cono admite candidatos menos aislados y saltos breves.
     larga = len(tr) >= p.ext_largo_min
     umbral = p.ext_aislamiento_largo if larga else p.ext_aislamiento
+    hueco_max = p.ext_hueco_largo if larga else p.ext_hueco_max
     extra = []
     while True:
         hallado = False
-        for g in range(1, p.ext_hueco_max + 1):
+        for g in range(1, hueco_max + 1):
             t_sig = t_cur + paso * g
             if t_sig in ocupados:
                 break
             c = P.get(t_sig)
             elegido = None
+            vn = float(np.hypot(vx, vy))
             if c is not None and len(c):
-                cand = c[c[:, 4] >= umbral]
+                umbral_g = p.ext_salto_aislamiento if g > 1 else umbral
+                cand = c[c[:, 4] >= umbral_g]
                 if len(cand):
                     px, py = x_cur + paso * g * vx, y_cur + paso * g * vy
                     d = np.hypot(cand[:, 0] - px, cand[:, 1] - py)
                     j = int(d.argmin())
-                    if d[j] <= p.ext_radio * f_a * (1.0 + 0.5 * (g - 1)):
+                    radio_g = (
+                        p.ext_radio * f_a * (1.0 if g > 1 else 1.0 + 0.5 * (g - 1))
+                    )
+                    if d[j] <= radio_g:
                         qx, qy = float(cand[j, 0]), float(cand[j, 1])
                         vsx, vsy = paso * (qx - x_cur) / g, paso * (qy - y_cur) / g
-                        if p.v_neta * f_v <= np.hypot(vsx, vsy) <= p.vmax * f_s:
-                            elegido = (qx, qy, vsx, vsy)
-            if elegido is None and g == 1:
+                        sp = float(np.hypot(vsx, vsy))
+                        if p.v_neta * f_v <= sp <= p.vmax * f_s:
+                            cos_v = (vsx * vx + vsy * vy) / (sp * vn + 1e-9)
+                            if g == 1 or (
+                                cos_v >= p.ext_salto_cos and 0.5 * vn <= sp <= 1.5 * vn
+                            ):
+                                elegido = (qx, qy, vsx, vsy)
+            if elegido is None:
                 elegido = _buscar_nucleo_ext(
                     t_sig,
                     x_cur,
@@ -294,6 +339,7 @@ def _extender_extremo(
                     P_junto,
                     sobre_j,
                     p,
+                    g,
                 )
             if elegido is None:
                 continue
@@ -595,11 +641,36 @@ def empalmar(
             tr_b = bwd + tr_b
         if g > 1:
             sal[-1] = sal[-1] + _reposo_en_hueco(sal[-1], tr_b, P, p, 1, tam, P_junto)
-        if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1:
+        _, _, f_sa = _esc_punto(P, int(sal[-1][-1][0]), sal[-1][-1][1], sal[-1][-1][2])
+        _, _, f_sb = _esc_punto(P, int(tr_b[0][0]), tr_b[0][1], tr_b[0][2])
+        if int(tr_b[0][0]) - int(sal[-1][-1][0]) == 1 and np.hypot(
+            tr_b[0][1] - sal[-1][-1][1], tr_b[0][2] - sal[-1][-1][2]
+        ) <= p.vmax * max(f_sa, f_sb):
             sal[-1] = sal[-1] + tr_b
         else:
             sal.append(tr_b)
     return sal
+
+
+def _borde_ok(
+    px: float,
+    py: float,
+    dif: np.ndarray,
+    zona: np.ndarray | None,
+    vuelta: float,
+    rb: int,
+    umbral: float,
+) -> bool:
+    """Comprueba que el punto extrapolado cae en la zona y supera `umbral` en `dif`."""
+    h, w = dif.shape
+    ix, iy = int(round(px / vuelta)), int(round(py / vuelta))
+    if not (0 <= ix < w and 0 <= iy < h) or (zona is not None and zona[iy, ix] == 0):
+        return False
+    parche = dif[
+        max(0, iy - rb) : min(h, iy + rb + 1),  # noqa: E203
+        max(0, ix - rb) : min(w, ix + rb + 1),  # noqa: E203
+    ]
+    return bool(parche.size and float(parche.max()) >= umbral)
 
 
 def extender_bordes(
@@ -623,29 +694,141 @@ def extender_bordes(
                 (1, n_frames - 2, n_frames - 1, dif_fin),
             ):
                 t_ext, x_ext, y_ext = cur[0] if paso < 0 else cur[-1]
-                if dif is None or int(t_ext) != t_ref:
+                if dif is None:
+                    continue
+                dos = len(cur) >= p.sost_min_puntos and int(t_ext) == t_ref - paso
+                if int(t_ext) != t_ref and not dos:
                     continue
                 vel = _vel_extremo(cur, paso)
                 if vel is None:
                     continue
                 vx, vy = vel
-                _, f_a, f_s = _esc_punto(P, int(t_ext), x_ext, y_ext)
-                if np.hypot(vx, vy) > p.vmax * f_s:
-                    continue
-                px, py = x_ext + paso * vx, y_ext + paso * vy
-                h, w = dif.shape
-                ix, iy = int(round(px / vuelta)), int(round(py / vuelta))
-                if not (0 <= ix < w and 0 <= iy < h) or (
-                    zona is not None and zona[iy, ix] == 0
-                ):
+                f_v, f_a, f_s = _esc_punto(P, int(t_ext), x_ext, y_ext)
+                vn = float(np.hypot(vx, vy))
+                if vn > p.vmax * f_s or (dos and vn < p.v_neta * f_v):
                     continue
                 rb = max(3, int(round(p.ext_radio * f_a / escala)))
-                parche = dif[
-                    max(0, iy - rb) : min(h, iy + rb + 1),  # noqa: E203
-                    max(0, ix - rb) : min(w, ix + rb + 1),  # noqa: E203
-                ]
-                if parche.size and float(parche.max()) >= p.umbral:
-                    pt = (t_borde, float(px), float(py))
+                px1, py1 = x_ext + paso * vx, y_ext + paso * vy
+                if dos:
+                    px0, py0 = x_ext + 2 * paso * vx, y_ext + 2 * paso * vy
+                    if _borde_ok(
+                        px1, py1, dif, zona, vuelta, rb, 2.0 * p.umbral
+                    ) and _borde_ok(px0, py0, dif, zona, vuelta, rb, 2.0 * p.umbral):
+                        pts = [
+                            (t_borde, float(px0), float(py0)),
+                            (t_ref, float(px1), float(py1)),
+                        ]
+                        cur = pts + cur if paso < 0 else cur + pts[::-1]
+                elif _borde_ok(px1, py1, dif, zona, vuelta, rb, p.umbral):
+                    pt = (t_borde, float(px1), float(py1))
                     cur = [pt] + cur if paso < 0 else cur + [pt]
         sal.append(cur)
     return sal
+
+
+def separar_giros(tramos: list, p: Parametros) -> list:
+    """Parte un tramo en giros bruscos (~180 grados) antes de comprobar si va pegado a un cuerpo."""
+    sal = []
+    for tr in tramos:
+        if len(tr) < 3:
+            sal.append(tr)
+            continue
+        cur = []
+        for pt in tr:
+            if len(cur) >= 2:
+                dt0 = cur[-1][0] - cur[-2][0]
+                dt1 = pt[0] - cur[-1][0]
+                if dt0 > 0 and dt1 > 0:
+                    vx0 = (cur[-1][1] - cur[-2][1]) / dt0
+                    vy0 = (cur[-1][2] - cur[-2][2]) / dt0
+                    vx1 = (pt[1] - cur[-1][1]) / dt1
+                    vy1 = (pt[2] - cur[-1][2]) / dt1
+                    n0, n1 = float(np.hypot(vx0, vy0)), float(np.hypot(vx1, vy1))
+                    if n0 >= p.giro_v_min and n1 >= p.giro_v_min:
+                        cos_v = (vx0 * vx1 + vy0 * vy1) / (n0 * n1)
+                        if cos_v < p.giro_cos_max:
+                            sal.append(cur)
+                            cur = [pt]
+                            continue
+            cur.append(pt)
+        if cur:
+            sal.append(cur)
+    return sal
+
+
+def rescatar_huecos(
+    tramos: list,
+    P: dict,
+    en_caja: dict,
+    fuera: dict,
+    encima: dict,
+    tam_balon: float,
+    p: Parametros,
+    es_pegado,
+) -> list:
+    """Rescata subpistas dentro del corredor entre dos pistas confirmadas tras la criba final."""
+    ordenados = sorted(tramos, key=lambda tr: tr[0][0])
+    if len(ordenados) < 2:
+        return ordenados
+    p2 = replace(
+        p,
+        inicio=p.p2_inicio,
+        aislamiento_neutro=p.p2_aislamiento,
+        lento=p.p2_lento,
+        v_neta=p.p2_v_neta,
+    )
+    rescatados = []
+    for tr_a, tr_b in zip(ordenados[:-1], ordenados[1:]):
+        t0, x0, y0 = tr_a[-1]
+        t1, x1, y1 = tr_b[0]
+        t0, t1 = int(t0), int(t1)
+        g = t1 - t0
+        if g <= p.cor_min_puntos:
+            continue
+        _, f_a0, f_s0 = _esc_punto(P, t0, x0, y0)
+        _, f_a1, f_s1 = _esc_punto(P, t1, x1, y1)
+        if np.hypot(x1 - x0, y1 - y0) / g > p.vmax * max(f_s0, f_s1):
+            continue
+        f_a = 0.5 * (f_a0 + f_a1)
+        abx, aby = x1 - x0, y1 - y0
+        ab2 = abx * abx + aby * aby + 1e-9
+        P_cor, cast_cor, caja_cor, fuera_cor = {}, {}, {}, {}
+        for t in range(t0 + 1, t1):
+            k = P.get(t)
+            if k is None or not len(k):
+                continue
+            u = np.clip(((k[:, 0] - x0) * abx + (k[:, 1] - y0) * aby) / ab2, -0.1, 1.1)
+            dseg = np.hypot(k[:, 0] - (x0 + u * abx), k[:, 1] - (y0 + u * aby))
+            m = (
+                (dseg <= p.cor_radio * f_a)
+                & (k[:, 5] <= p.cor_tam_rel * tam_balon)
+                & (k[:, 6] <= 2.0)
+            )
+            if m.any():
+                P_cor[t] = k[m]
+                cast_cor[t] = p.persona * en_caja[t][m] + (3.0 * p.fuera) * fuera[t][m]
+                caja_cor[t] = en_caja[t][m]
+                fuera_cor[t] = fuera[t][m]
+        subs = [
+            sub
+            for sub in seguir(P_cor, cast_cor, p2)
+            if len(sub) >= p.cor_min_puntos
+            and not es_pegado(sub)
+            and confiable(sub, P_cor, caja_cor, fuera_cor, tam_balon, p, corredor=True)
+        ]
+        for idx, sub in enumerate(subs):
+            lim_a = int(rescatados[-1][-1][0]) if idx > 0 else t0
+            lim_b = int(subs[idx + 1][0][0]) if idx + 1 < len(subs) else t1
+            bwd = [
+                pt
+                for pt in _extender_en_hueco(sub, tr_a, P, p, -1, tam_balon, encima)
+                if int(pt[0]) > lim_a
+            ]
+            fwd = [
+                pt
+                for pt in _extender_en_hueco(sub, tr_b, P, p, 1, tam_balon, encima)
+                if int(pt[0]) < lim_b
+            ]
+            sub_ext = bwd + list(sub) + fwd
+            rescatados.append(list(sub) if es_pegado(sub_ext) else sub_ext)
+    return sorted(ordenados + rescatados, key=lambda tr: tr[0][0])
