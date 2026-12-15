@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from src.balon_auto.parametros import Parametros
+from src.balon_auto.parametros import FPS_REF, Parametros
 
 
 def _esc(c: np.ndarray) -> np.ndarray:
@@ -45,7 +45,103 @@ def _enlaces(P: dict, t: int, p: Parametros) -> np.ndarray:
     return np.vstack(sal)
 
 
-def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
+def _coste_puerta(
+    q_fin, t_fin: int, q_ini, t_ini: int, p: Parametros, fps: float
+) -> float:
+    """Coste de abrir una pista en `q_ini` cuando la anterior acabó en `q_fin` (filas de P).
+
+    Radio alcanzable R = vmax·Δt + margen, en metros del suelo. Fuera de R cuesta en proporción,
+    hasta `puerta_coste` a 2R. Sin calibración, en el aire o tras un parón largo no cuesta nada.
+    """
+    dt = (t_ini - t_fin) / fps
+    if len(q_fin) < 14 or len(q_ini) < 14 or dt <= 0 or dt > p.puerta_dt_max_s:
+        return 0.0
+    if q_fin[12] or q_ini[12]:
+        return 0.0
+    d = float(np.hypot(q_ini[10] - q_fin[10], q_ini[11] - q_fin[11]))
+    if not np.isfinite(d):
+        return 0.0
+    r = p.puerta_vmax_ms * dt + p.puerta_margen_m
+    return p.puerta_coste * min(1.0, max(0.0, (d - r) / r))
+
+
+def puerta_fisica(tramos: list, p: Parametros, fps: float, a_metros, es_fuera) -> list:
+    """Chequeo final: borra los tramos que nacen fuera del radio alcanzable desde el final de la
+    última pista fiable (`cadena_confirmada` o más). Una pista fiable que nace fuera solo pierde
+    su arranque, hasta el primer punto alcanzable."""
+    sal, ref = [], None
+    for tr in sorted(tramos, key=lambda tr: tr[0][0]):
+        tr = list(tr)
+        if ref is not None:
+            pts = np.asarray(tr, float)
+            mm, ff = a_metros(pts[:, 1:3]), es_fuera(pts[:, 1:3])
+            k = 0
+            while k < len(tr):
+                dt = (pts[k, 0] - ref[0]) / fps
+                if (
+                    dt <= 0
+                    or dt > p.puerta_dt_max_s
+                    or ff[k]
+                    or not np.isfinite(mm[k]).all()
+                ):
+                    break
+                if (
+                    np.hypot(*(mm[k] - ref[1]))
+                    <= p.puerta_vmax_ms * dt + p.puerta_margen_m
+                ):
+                    break
+                k += 1
+            if k and len(tr) < p.cadena_confirmada:
+                continue
+            tr = tr[k:]
+            if len(tr) < p.min_puntos:
+                continue
+        sal.append(tr)
+        if len(tr) >= p.cadena_confirmada:
+            q = np.asarray(tr[-1][1:3], float)[None]
+            m = a_metros(q)[0]
+            ref = None if es_fuera(q)[0] or not np.isfinite(m).all() else (tr[-1][0], m)
+    return sal
+
+
+def _fila(P: dict, t: int, x: float, y: float, radio: float = 1.5):
+    """Fila de P en (t, x, y), o None si ahí no hay un candidato."""
+    c = P.get(int(t))
+    if c is None or not len(c):
+        return None
+    d = np.hypot(c[:, 0] - x, c[:, 1] - y)
+    j = int(d.argmin())
+    return c[j] if d[j] <= radio else None
+
+
+def nace_tras_confirmada(
+    tr: list, previos: list, P: dict, p: Parametros, fps: float
+) -> bool:
+    """¿El tramo nace dentro del radio alcanzable desde el final de una pista confirmada?"""
+    q0 = _fila(P, tr[0][0], tr[0][1], tr[0][2])
+    if q0 is None or len(q0) < 14 or q0[12]:
+        return False
+    for pr in previos:
+        if len(pr) < p.cadena_confirmada:
+            continue
+        dt = (tr[0][0] - pr[-1][0]) / fps
+        if not 0 < dt <= p.puerta_dt_max_s:
+            continue
+        qf = _fila(P, pr[-1][0], pr[-1][1], pr[-1][2])
+        if qf is None or len(qf) < 14 or qf[12]:
+            continue
+        d = float(np.hypot(q0[10] - qf[10], q0[11] - qf[11]))
+        if np.isfinite(d) and d <= p.puerta_vmax_ms * dt + p.puerta_margen_m:
+            return True
+    return False
+
+
+def seguir(
+    P: dict,
+    castigo: dict,
+    p: Parametros,
+    fps: float = FPS_REF,
+) -> list[list[tuple]]:
     """P: frame → N×4+ (x, y, pico, aislamiento...). castigo: frame → N. Tramos (t, x, y)."""
     T = sorted(P)
     if not T:
@@ -55,7 +151,7 @@ def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
         for t, c in P.items()
     }
     E = {t: _esc(c) for t, c in P.items()}
-    A, S, previo, por_nodo = {}, {}, {}, {}
+    A, S, previo, por_nodo, L = {}, {}, {}, {}, {}
     fin = {T[0] - 1: (0.0, None)}  # mejor solución CERRADA hasta cada frame
     for t in range(T[0], T[-1] + 1):
         fin[t] = fin[t - 1]
@@ -63,6 +159,7 @@ def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
             continue
         A[t] = a = _enlaces(P, t, p)
         S[t], previo[t] = np.full(len(a), -np.inf), [None] * len(a)
+        L[t] = np.zeros(len(a), int)  # nodos de la cadena que acaba en cada enlace
         por_nodo[t] = [np.flatnonzero(a[:, 2] == j) for j in range(len(P[t]))]
         for e, (g, i, j) in enumerate(a[:, :3].astype(int)):
             t0, v = t - g, a[e, 3:]
@@ -70,16 +167,23 @@ def seguir(P: dict, castigo: dict, p: Parametros) -> list[list[tuple]]:
             f_acel = float(E[t0][i, 1])
             propio = valor[t][j] - p.hueco * (g - 1)
             propio -= p.lento * max(0.0, 1 - np.hypot(*v) / (p.v_lento * f_vel))
-            base = fin.get(t0 - 1, (0.0, None))[0]
-            mejor, de = base - p.inicio + valor[t0][i], (t0, None, i)
+            base, ult = fin.get(t0 - 1, (0.0, None))
+            abrir = base - p.inicio + valor[t0][i]
+            # La puerta solo mira el final de una cadena confirmada: una pista corta que la
+            # criba va a tirar no es una posición fiable del balón.
+            if ult is not None and L[ult[0]][ult[1]] >= p.cadena_confirmada:
+                t_u = ult[0]
+                q_u = P[t_u][int(A[t_u][ult[1], 2])]
+                abrir -= _coste_puerta(q_u, t_u, P[t0][i], t0, p, fps)
+            mejor, de, largo = abrir, (t0, None, i), 2
             K = por_nodo[t0][i]
             if len(K):
                 dv2 = ((A[t0][K, 3:] - v) ** 2).sum(1) / (f_acel * f_acel)
                 tot = S[t0][K] - np.minimum(p.aceleracion * dv2, p.golpe)
                 k = tot.argmax()
                 if tot[k] > mejor:
-                    mejor, de = tot[k], (t0, K[k], i)
-            S[t][e], previo[t][e] = mejor + propio, de
+                    mejor, de, largo = tot[k], (t0, K[k], i), int(L[t0][K[k]]) + 1
+            S[t][e], previo[t][e], L[t][e] = mejor + propio, de, largo
         if len(a) and S[t].max() > fin[t][0]:
             fin[t] = (S[t].max(), (t, int(S[t].argmax())))
     tramos, t = [], T[-1]
@@ -121,6 +225,7 @@ def confiable(
     tam_balon: float,
     p: Parametros,
     corredor: bool = False,
+    continua: bool = False,
 ) -> bool:
     """Criba de confianza para pistas abiertas en segunda pasada o en corredor."""
     min_pts = p.cor_min_puntos if corredor else p.p2_corto_min_puntos
@@ -163,6 +268,7 @@ def confiable(
         return False
     if (
         not corredor
+        and not continua
         and len(tr) < p.p2_min_puntos
         and (
             lejos < p.p2_corto_recorrido * f_v
@@ -196,7 +302,7 @@ def confiable(
     tam_med = float(np.median(tams))
     tam_cv = float(np.std(tams) / max(float(np.mean(tams)), 1e-6))
     return (
-        tam_med <= p.p2_tam_rel_max * tam_balon
+        p.tam_rel_min * tam_balon <= tam_med <= p.p2_tam_rel_max * tam_balon
         and (corredor or tam_cv <= p.p2_tam_cv_max)
         and float(np.median(ars)) <= p.p2_aspecto_max
     )

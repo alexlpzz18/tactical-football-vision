@@ -115,7 +115,8 @@ def rastrear(
             en_caja[t - 1] = campo.en_persona(k[:, :2], cajas)
             fuera[t - 1] = fuera_t
             esc_k = campo.factores_escala(mapa_esc, k[:, :2], fuera_t, p)
-            k = np.column_stack([k, esc_k]) if len(k) else np.zeros((0, 10))
+            fis_k = campo.columnas_fisicas(calibracion, mapa_esc, k[:, :2], fuera_t)
+            k = np.column_stack([k, esc_k, fis_k]) if len(k) else np.zeros((0, 14))
             k[:, :2] *= esc_v
             P[t - 1], castigo[t - 1], encima[t - 1] = k, mal, sobre
             kj = kj[campo.junto_a_persona(kj[:, :2], cajas)] if len(kj) else kj
@@ -127,7 +128,10 @@ def rastrear(
                     else np.zeros(len(kj), bool)
                 )
                 esc_j = campo.factores_escala(mapa_esc, kj[:, :2], fuera_j, p)
-                kj = np.column_stack([kj, esc_j])
+                fis_j = campo.columnas_fisicas(
+                    calibracion, mapa_esc, kj[:, :2], fuera_j
+                )
+                kj = np.column_stack([kj, esc_j, fis_j])
                 kj[:, :2] *= esc_v
             else:
                 sobre_jt = np.zeros(0, bool)
@@ -135,7 +139,14 @@ def rastrear(
         a, b = b, c
     if a is not None and b is not None:
         dif_fin = movimiento.diferencia_par(a, b)
-    tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p), p, P)
+    tramos = trayectoria.cribar(trayectoria.seguir(P, castigo, p, fps), p, P)
+    # Una pista que la criba tira ha ocupado sus frames en la programación dinámica y ha podido
+    # tapar al balón: se repite la búsqueda en los frames que quedan libres.
+    ocup = {ti for tr in tramos for ti in range(int(tr[0][0]), int(tr[-1][0]) + 1)}
+    libres = {t: v for t, v in P.items() if t not in ocup}
+    if len(libres) < len(P):
+        nuevos = trayectoria.cribar(trayectoria.seguir(libres, castigo, p, fps), p, P)
+        tramos = sorted(tramos + nuevos, key=lambda tr: tr[0][0])
     vuelta = escala * fps / FPS_REF
     # Solo se sospecha de un tramo que vive sobre cabezas o torsos: el balón conducido va
     # pegado a la caja de su dueño, pero a sus pies, no encima.
@@ -164,7 +175,11 @@ def rastrear(
     for t, k in P.items():
         if t in ocupados or not len(k):
             continue
-        m = (k[:, 5] <= 1.35 * tam_balon) & (k[:, 6] <= 1.7)
+        m = (
+            (k[:, 5] <= 1.35 * tam_balon)
+            & (k[:, 5] >= p.tam_rel_min * tam_balon)
+            & (k[:, 6] <= 1.7)
+        )
         if m.any():
             P2[t] = k[m]
             cast2[t] = p.persona * en_caja[t][m] + (3.0 * p.fuera) * fuera[t][m]
@@ -179,8 +194,16 @@ def rastrear(
     )
     extra = [
         tr
-        for tr in trayectoria.seguir(P2, cast2, p2)
-        if trayectoria.confiable(tr, P2, caja2, fuera2, tam_balon, p)
+        for tr in trayectoria.seguir(P2, cast2, p2, fps)
+        if trayectoria.confiable(
+            tr,
+            P2,
+            caja2,
+            fuera2,
+            tam_balon,
+            p,
+            continua=trayectoria.nace_tras_confirmada(tr, ext1, P, p, fps),
+        )
     ]
     tramos = trayectoria.extender(
         sorted(tramos + extra, key=lambda tr: tr[0][0]),
@@ -209,6 +232,16 @@ def rastrear(
         p,
         lambda tr: _pegado(tr, todas, vuelta, p, fps),
     )
+    if calibracion is not None:
+        tramos = trayectoria.puerta_fisica(
+            tramos,
+            p,
+            fps,
+            lambda xy: campo.metros(calibracion, np.asarray(xy, float) / vuelta),
+            lambda xy: campo.fuera_del_campo(
+                calibracion, np.asarray(xy, float) / vuelta
+            ),
+        )
     return {
         t: (x / vuelta, y / vuelta)
         for t, (x, y) in trayectoria.rellenar(tramos).items()

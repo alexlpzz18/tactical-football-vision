@@ -153,9 +153,40 @@ def factores_escala(
     mapa, paso, f_centro = mapa_info
     iy = np.clip((px[:, 1] / paso).astype(int), 0, mapa.shape[0] - 1)
     ix = np.clip((px[:, 0] / paso).astype(int), 0, mapa.shape[1] - 1)
-    f_loc = mapa[iy, ix].astype(float)
-    f_aereo = np.clip(np.where(fuera, np.maximum(f_loc, f_centro), f_loc), 1.0, 2.5)
-    f_vel = np.clip(f_loc, 1.0, 2.0)
+    f_loc = np.clip(mapa[iy, ix].astype(float), p.escala_min, p.escala_max)
+    # Los umbrales en px de referencia equivalen a metros a `escala_ref`: con la escala local
+    # sin acotar, el fondo se vuelve más estricto y la banda cercana más holgada.
+    f_aereo = np.where(fuera, np.maximum(f_loc, f_centro), f_loc)
+    f_vel = f_loc
     f_acel = np.hypot(f_aereo, p.escala_piso) / np.hypot(1.0, p.escala_piso)
-    f_sup = np.clip(np.where(fuera, np.maximum(f_loc, f_centro), f_loc), 1.0, 2.0)
+    f_sup = np.where(fuera, np.maximum(f_loc, f_centro), f_loc)
     return np.column_stack([f_vel, f_acel, f_sup])
+
+
+def escala_local(mapa_info, px: np.ndarray) -> np.ndarray:
+    """Escala local SIN acotar (px por metro / `escala_ref`) en cada píxel; 1 sin calibración."""
+    if mapa_info is None or not len(px):
+        return np.ones(len(px), float)
+    mapa, paso, _ = mapa_info
+    iy = np.clip((px[:, 1] / paso).astype(int), 0, mapa.shape[0] - 1)
+    ix = np.clip((px[:, 0] / paso).astype(int), 0, mapa.shape[1] - 1)
+    return mapa[iy, ix].astype(float)
+
+
+def metros(cal, px: np.ndarray) -> np.ndarray:
+    """N×2: posición en el suelo (metros); NaN si no cae en el suelo o no hay calibración."""
+    px = np.asarray(px, float).reshape(-1, 2)
+    if cal is None or cal.camara is None or not len(px):
+        return np.full((len(px), 2), np.nan)
+    return np.asarray(cal.pixel_a_metros(px), float).reshape(-1, 2)
+
+
+def columnas_fisicas(cal, mapa_info, px: np.ndarray, fuera: np.ndarray) -> np.ndarray:
+    """N×4 que se añaden a cada candidato: x, y en metros del suelo, si cae fuera del césped
+    (aéreo o fuera del campo: ahí los metros del suelo no valen) y la escala local sin acotar.
+    """
+    if not len(px):
+        return np.zeros((0, 4))
+    m = metros(cal, px)
+    fuera_m = np.asarray(fuera, bool) | ~np.isfinite(m).all(1)
+    return np.column_stack([m, fuera_m.astype(float), escala_local(mapa_info, px)])

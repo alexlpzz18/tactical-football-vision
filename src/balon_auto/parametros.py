@@ -188,3 +188,21 @@ class Parametros:
     rep_nucleo_radio: float = (
         2.5  # distancia máxima a núcleo compacto en reposo continuo (px ref)
     )
+    # puerta física global en metros del suelo: una pista nueva solo nace donde el balón
+    # pudo llegar desde el final de la anterior (salvo tras más de `puerta_dt_max_s` o en el aire)
+    puerta_vmax_ms: float = 35.0  # velocidad máxima del balón (m/s)
+    puerta_margen_m: float = 1.5  # margen fijo (error de la homografía y del extremo)
+    puerta_coste: float = (
+        7.0  # coste máximo de abrir una pista fuera del radio alcanzable
+    )
+    puerta_dt_max_s: float = 2.0  # pasado este tiempo sin balón no se exige nada
+    # continuidad: una cadena de `cadena_confirmada` nodos o más es la posición fiable del balón;
+    # tras ella, la segunda pasada admite tramos cortos que nazcan dentro del radio alcanzable
+    cadena_confirmada: int = 15
+    # perspectiva: radios y velocidades con la escala local (px por metro / escala_ref) sin el
+    # tope [1, 2], es decir, en metros reales; estos límites solo protegen de valores absurdos
+    escala_min: float = 0.5
+    escala_max: float = 5.0
+    tam_rel_min: float = (
+        0.4  # tamaño mínimo de la segunda pasada relativo al balón aprendido
+    )
