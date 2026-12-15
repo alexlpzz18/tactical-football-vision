@@ -65,42 +65,74 @@ def _coste_puerta(
     return p.puerta_coste * min(1.0, max(0.0, (d - r) / r))
 
 
-def puerta_fisica(tramos: list, p: Parametros, fps: float, a_metros, es_fuera) -> list:
-    """Chequeo final: borra los tramos que nacen fuera del radio alcanzable desde el final de la
-    última pista fiable (`cadena_confirmada` o más). Una pista fiable que nace fuera solo pierde
-    su arranque, hasta el primer punto alcanzable."""
-    sal, ref = [], None
+def _alcanzable(
+    t0, q0, m0, f0, t1, q1, m1, f1, p: Parametros, fps: float, px_por_m
+) -> bool:
+    """¿Pudo el balón ir de (t0, q0) a (t1, q1)? q en px del rastreador, m en metros del suelo,
+    f = en el aire o fuera del césped. En el suelo se mide en metros; si un extremo va por el
+    aire (sus metros del suelo no valen) se mide en la imagen, con la escala local mayor de los
+    dos extremos y holgura `puerta_aereo` para no cortar balones bombeados."""
+    dt = (t1 - t0) / fps
+    if dt <= 0 or dt > p.puerta_dt_max_s:
+        return True
+    r = p.puerta_vmax_ms * dt + p.puerta_margen_m
+    if not (f0 or f1) and np.isfinite(m0).all() and np.isfinite(m1).all():
+        return float(np.hypot(*(m1 - m0))) <= r
+    esc = float(np.nanmax(px_por_m(np.array([q0, q1], float))))
+    if not np.isfinite(esc) or esc <= 0:
+        return True
+    return float(np.hypot(*(q1 - q0))) <= p.puerta_aereo * r * esc
+
+
+def puerta_fisica(
+    tramos: list, p: Parametros, fps: float, a_metros, es_fuera, px_por_m
+) -> list:
+    """Chequeo final: dos tramos seguidos entre los que el balón no pudo viajar (más de
+    `puerta_vmax_ms` en el suelo, o en la imagen si va por el aire) no pueden ser los dos el
+    balón. Pierde el más corto: el nuevo pierde su arranque hasta el primer punto alcanzable, o
+    el anterior su final; si el perdedor no era una cadena confirmada, se borra entero.
+    """
+    sal = []
     for tr in sorted(tramos, key=lambda tr: tr[0][0]):
         tr = list(tr)
-        if ref is not None:
-            pts = np.asarray(tr, float)
-            mm, ff = a_metros(pts[:, 1:3]), es_fuera(pts[:, 1:3])
-            k = 0
-            while k < len(tr):
-                dt = (pts[k, 0] - ref[0]) / fps
-                if (
-                    dt <= 0
-                    or dt > p.puerta_dt_max_s
-                    or ff[k]
-                    or not np.isfinite(mm[k]).all()
-                ):
-                    break
-                if (
-                    np.hypot(*(mm[k] - ref[1]))
-                    <= p.puerta_vmax_ms * dt + p.puerta_margen_m
-                ):
-                    break
-                k += 1
-            if k and len(tr) < p.cadena_confirmada:
-                continue
-            tr = tr[k:]
-            if len(tr) < p.min_puntos:
-                continue
+        if sal:
+            pr = sal[-1]
+            a, b = np.asarray(pr, float), np.asarray(tr, float)
+            ma, fa = a_metros(a[:, 1:3]), es_fuera(a[:, 1:3])
+            mb, fb = a_metros(b[:, 1:3]), es_fuera(b[:, 1:3])
+
+            def ok(i, j):
+                return _alcanzable(
+                    a[i, 0],
+                    a[i, 1:3],
+                    ma[i],
+                    fa[i],
+                    b[j, 0],
+                    b[j, 1:3],
+                    mb[j],
+                    fb[j],
+                    p,
+                    fps,
+                    px_por_m,
+                )
+
+            if not ok(-1, 0):
+                if len(pr) >= len(tr):
+                    k = 0
+                    while k < len(tr) and not ok(-1, k):
+                        k += 1
+                    if len(tr) < p.cadena_confirmada or len(tr) - k < p.min_puntos:
+                        continue
+                    tr = tr[k:]
+                else:
+                    k = len(pr) - 1
+                    while k >= 0 and not ok(k, 0):
+                        k -= 1
+                    if len(pr) < p.cadena_confirmada or k + 1 < p.min_puntos:
+                        sal.pop()
+                    else:
+                        sal[-1] = pr[: k + 1]
         sal.append(tr)
-        if len(tr) >= p.cadena_confirmada:
-            q = np.asarray(tr[-1][1:3], float)[None]
-            m = a_metros(q)[0]
-            ref = None if es_fuera(q)[0] or not np.isfinite(m).all() else (tr[-1][0], m)
     return sal
 
 

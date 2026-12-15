@@ -241,6 +241,10 @@ def rastrear(
             lambda xy: campo.fuera_del_campo(
                 calibracion, np.asarray(xy, float) / vuelta
             ),
+            lambda xy: campo.escala_local(mapa_esc, np.asarray(xy, float) / vuelta)
+            * p.escala_ref
+            * fps
+            / FPS_REF,
         )
     return {
         t: (x / vuelta, y / vuelta)

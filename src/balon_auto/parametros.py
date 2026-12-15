@@ -196,6 +196,9 @@ class Parametros:
         7.0  # coste máximo de abrir una pista fuera del radio alcanzable
     )
     puerta_dt_max_s: float = 2.0  # pasado este tiempo sin balón no se exige nada
+    puerta_aereo: float = (
+        2.0  # holgura del radio en la imagen cuando el balón va por el aire
+    )
     # continuidad: una cadena de `cadena_confirmada` nodos o más es la posición fiable del balón;
     # tras ella, la segunda pasada admite tramos cortos que nazcan dentro del radio alcanzable
     cadena_confirmada: int = 15

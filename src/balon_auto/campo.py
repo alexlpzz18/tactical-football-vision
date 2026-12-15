@@ -156,10 +156,12 @@ def factores_escala(
     f_loc = np.clip(mapa[iy, ix].astype(float), p.escala_min, p.escala_max)
     # Los umbrales en px de referencia equivalen a metros a `escala_ref`: con la escala local
     # sin acotar, el fondo se vuelve más estricto y la banda cercana más holgada.
-    f_aereo = np.where(fuera, np.maximum(f_loc, f_centro), f_loc)
-    f_vel = f_loc
+    # En el aire o fuera del césped la escala del suelo no vale (el balón está más alto y más
+    # cerca de la cámara): ahí se mantienen los factores de antes, con suelo 1.
+    f_aereo = np.where(fuera, np.clip(np.maximum(f_loc, f_centro), 1.0, 2.5), f_loc)
+    f_vel = np.where(fuera, np.clip(f_loc, 1.0, 2.0), f_loc)
     f_acel = np.hypot(f_aereo, p.escala_piso) / np.hypot(1.0, p.escala_piso)
-    f_sup = np.where(fuera, np.maximum(f_loc, f_centro), f_loc)
+    f_sup = np.where(fuera, np.clip(np.maximum(f_loc, f_centro), 1.0, 2.0), f_loc)
     return np.column_stack([f_vel, f_acel, f_sup])
 
 
